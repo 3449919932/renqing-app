@@ -1,0 +1,25 @@
+name: bootstrap-v104
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  push:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Sync source from tarball
+        run: |
+          set -euo pipefail
+          curl -fL --retry 3 -o /tmp/src.tgz "https://aka.doubaocdn.com/s/LuWK94RuMI"
+          tar -xzf /tmp/src.tgz
+          git add -A
+          git add -f android/gradlew android/gradlew.bat android/gradle/wrapper/gradle-wrapper.jar
+          git reset -q -- .github
+          git config user.name "renqing-release-bot"
+          git config user.email "renqing-release-bot@users.noreply.github.com"
+          git commit -m "release: v1.0.4 修复安卓朗读并增加退出按钮" || true
+          git push origin HEAD:main
