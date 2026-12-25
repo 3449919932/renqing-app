@@ -1,0 +1,44 @@
+name: Bootstrap v1.0.3 source
+
+on:
+  push:
+    paths:
+      - .github/workflows/bootstrap-v103.yml
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  sync:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Download and extract source
+        run: |
+          set -euo pipefail
+          curl -fL --retry 3 --retry-delay 3 -o /tmp/src.tar.gz "https://aka.doubaocdn.com/s/tYcwi7a3Sb"
+          rm -rf /tmp/src && mkdir -p /tmp/src
+          tar -xzf /tmp/src.tar.gz -C /tmp/src
+          (cd /tmp/src && tar --exclude=.git --exclude=.github -cf - .) | tar -xf - -C .
+          ls -la lib/core/native_bridge.dart lib/core/ocr_parser.dart lib/ui/person_avatar.dart android/app/src/main/res/xml/file_paths.xml ios/Runner/AppDelegate.swift
+          grep -n "1.0.3" pubspec.yaml
+
+      - name: Commit source
+        run: |
+          set -euo pipefail
+          git config user.name "renqing-bot"
+          git config user.email "renqing-bot@users.noreply.github.com"
+          git add -A
+          git add -f android/gradlew android/gradlew.bat android/gradle/wrapper/gradle-wrapper.jar
+          git reset -q -- .github
+          if git diff --cached --quiet; then
+            echo "no changes"
+          else
+            git commit -m "feat: v1.0.3 同步稳定修复/去查看密码/令牌自动识别身份/大写金额/头像朗读/拍照识别"
+            git push
+          fi
