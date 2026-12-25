@@ -121,6 +121,10 @@ jobs:
     needs: [meta, build-ios, build-android]
     runs-on: ubuntu-latest
     steps:
+      - name: Checkout main (for update manifest)
+        uses: actions/checkout@v4
+        with:
+          ref: main
       - name: Download iOS artifact
         uses: actions/download-artifact@v4
         with:
@@ -145,6 +149,13 @@ jobs:
           body: |
             人情簿 v${{ needs.meta.outputs.version }}（构建 #${{ github.run_number }}）
 
+            本次更新：
+            - 首页新增大号「＋ 记一笔」，事由标签扩充（满月/升学/探病/过年等），常用金额快捷键与金额朗读
+            - 按人查看全部往来、上次礼金提示与一键按上次金额回礼；同名重复记账提醒
+            - 按年/月/事由统计；待回礼提醒日期 + 本机通知；凭证照片；修改历史
+            - CSV/文字清单分享、批量导入旧账
+            - 设置里可检查更新：安卓下载校验后直接拉起安装，iPhone 尝试唤起 TrollStore
+
             同一版本同时提供 iOS 与安卓安装包：
             - `renqing-ios-v${{ needs.meta.outputs.version }}.ipa`：iOS 包（Ad-hoc 签名，用 TrollStore 打开安装）
             - `renqing-android-v${{ needs.meta.outputs.version }}.apk`：安卓包（直接安装，包名 cn.renqing.renqing_app）
@@ -155,3 +166,36 @@ jobs:
             dist/renqing-ios-v${{ needs.meta.outputs.version }}.ipa.sha256
             dist/renqing-android-v${{ needs.meta.outputs.version }}.apk
             dist/renqing-android-v${{ needs.meta.outputs.version }}.apk.sha256
+      - name: Update docs/latest.json for in-app updater
+        env:
+          APP_VERSION: ${{ needs.meta.outputs.version }}
+          RUN_NUMBER: ${{ github.run_number }}
+        run: |
+          set -euo pipefail
+          mkdir -p docs
+          APK_SHA=$(awk '{print $1}' "dist/renqing-android-v${APP_VERSION}.apk.sha256")
+          IPA_SHA=$(awk '{print $1}' "dist/renqing-ios-v${APP_VERSION}.ipa.sha256")
+          export APK_SHA IPA_SHA
+          python3 - <<'PY'
+          import json, os
+          v = os.environ['APP_VERSION']
+          base = f"https://github.com/3449919932/renqing-app/releases/download/v{v}"
+          data = {
+              "version": v,
+              "notes": f"人情簿 v{v}（构建 #{os.environ['RUN_NUMBER']}\n新增：记一笔大按钮、按人查看往来与一键回礼、按年/月/事由统计、回礼提醒、凭证照片、修改历史、批量导入旧账、清单分享、应用内检查更新。",
+              "androidUrl": f"{base}/renqing-android-v{v}.apk",
+              "androidSha256": os.environ['APK_SHA'],
+              "iosUrl": f"{base}/renqing-ios-v{v}.ipa",
+              "iosSha256": os.environ['IPA_SHA'],
+              "pageUrl": f"https://github.com/3449919932/renqing-app/releases/tag/v{v}",
+          }
+          with open('docs/latest.json', 'w', encoding='utf-8') as f:
+              json.dump(data, f, ensure_ascii=False, indent=2)
+          PY
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add docs/latest.json
+          if ! git diff --cached --quiet; then
+            git commit -m "chore: update latest.json for v${APP_VERSION} [skip ci]"
+            git push origin HEAD:main
+          fi
