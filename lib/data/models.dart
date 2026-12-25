@@ -31,6 +31,35 @@ enum AppRole {
   String get label => roleLabel(key);
 }
 
+/// 一条记录的修改历史（管理员/成员操作留痕）。
+class RecordChange {
+  String time;
+  String user;
+  String action;
+  String detail;
+
+  RecordChange({
+    required this.time,
+    required this.user,
+    required this.action,
+    required this.detail,
+  });
+
+  Map<String, dynamic> toJson() => <String, dynamic>{
+    'time': time,
+    'user': user,
+    'action': action,
+    'detail': detail,
+  };
+
+  factory RecordChange.fromJson(Map<String, dynamic> j) => RecordChange(
+    time: (j['time'] ?? '').toString(),
+    user: (j['user'] ?? '').toString(),
+    action: (j['action'] ?? '').toString(),
+    detail: (j['detail'] ?? '').toString(),
+  );
+}
+
 class RecordModel {
   String id;
   String name;
@@ -41,6 +70,9 @@ class RecordModel {
   int moneyBack; // 我方送出，单位：分
   String backDate; // 回礼日期，可空
   String remark;
+  String remindDate; // 回礼提醒日期（yyyy-MM-dd，可空）
+  String photo; // 凭证照片（压缩后的 JPEG base64，可空）
+  List<RecordChange> history; // 修改历史
   String createTime;
   String updateTime;
   bool isDeleted;
@@ -55,10 +87,13 @@ class RecordModel {
     required this.moneyBack,
     this.backDate = '',
     this.remark = '',
+    this.remindDate = '',
+    this.photo = '',
+    List<RecordChange>? history,
     required this.createTime,
     required this.updateTime,
     this.isDeleted = false,
-  });
+  }) : history = history ?? <RecordChange>[];
 
   int get balance => moneyIn - moneyBack;
 
@@ -95,6 +130,9 @@ class RecordModel {
     int? moneyBack,
     String? backDate,
     String? remark,
+    String? remindDate,
+    String? photo,
+    List<RecordChange>? history,
     String? createTime,
     String? updateTime,
     bool? isDeleted,
@@ -109,6 +147,9 @@ class RecordModel {
       moneyBack: moneyBack ?? this.moneyBack,
       backDate: backDate ?? this.backDate,
       remark: remark ?? this.remark,
+      remindDate: remindDate ?? this.remindDate,
+      photo: photo ?? this.photo,
+      history: history ?? this.history,
       createTime: createTime ?? this.createTime,
       updateTime: updateTime ?? this.updateTime,
       isDeleted: isDeleted ?? this.isDeleted,
@@ -125,6 +166,9 @@ class RecordModel {
     'moneyBack': moneyBack,
     'backDate': backDate,
     'remark': remark,
+    'remindDate': remindDate,
+    'photo': photo,
+    'history': history.map((e) => e.toJson()).toList(),
     'createTime': createTime,
     'updateTime': updateTime,
     'isDeleted': isDeleted,
@@ -148,6 +192,14 @@ class RecordModel {
       moneyBack: asInt(j['moneyBack']),
       backDate: (j['backDate'] ?? '').toString(),
       remark: (j['remark'] ?? '').toString(),
+      remindDate: (j['remindDate'] ?? '').toString(),
+      photo: (j['photo'] ?? '').toString(),
+      history: (j['history'] is List)
+          ? (j['history'] as List)
+                .whereType<Map>()
+                .map((e) => RecordChange.fromJson(e.cast<String, dynamic>()))
+                .toList()
+          : <RecordChange>[],
       createTime: (j['createTime'] ?? '').toString(),
       updateTime: (j['updateTime'] ?? '').toString(),
       isDeleted: j['isDeleted'] == true,
@@ -258,6 +310,7 @@ class AppConfig {
   String? recycleHash;
   bool listPaging; // 待回礼/已回礼名单是否分页显示
   int pageSize; // 每页显示条数
+  String updateUrl; // 自定义更新源（latest.json 地址，空则用 GitHub Release）
 
   AppConfig({
     required this.role,
@@ -270,6 +323,7 @@ class AppConfig {
     this.recycleHash,
     this.listPaging = true,
     this.pageSize = 20,
+    this.updateUrl = '',
   });
 
   String get repoFull => '$owner/$repo';
@@ -285,6 +339,7 @@ class AppConfig {
     'recycleHash': recycleHash,
     'listPaging': listPaging,
     'pageSize': pageSize,
+    'updateUrl': updateUrl,
   };
 
   factory AppConfig.fromJson(Map<String, dynamic> j) => AppConfig(
@@ -298,6 +353,7 @@ class AppConfig {
     recycleHash: j['recycleHash'] as String?,
     listPaging: j['listPaging'] != false,
     pageSize: (j['pageSize'] as num?)?.toInt() ?? 20,
+    updateUrl: (j['updateUrl'] ?? '').toString(),
   );
 }
 

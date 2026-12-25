@@ -3,8 +3,10 @@ import 'package:material_ui/material_ui.dart';
 import '../app_state.dart';
 import '../core/crypto.dart';
 import '../core/native_bridge.dart';
+import '../core/update_service.dart';
 import '../data/models.dart';
 import 'theme.dart';
+import 'update_dialog.dart';
 import 'widgets.dart';
 
 class SettingsScreen extends StatefulWidget {
@@ -330,6 +332,63 @@ class _SettingsScreenState extends State<SettingsScreen> {
     await app.resetLocal();
   }
 
+  Future<void> _editUpdateUrl(AppState app) async {
+    final ctrl = TextEditingController(text: app.config?.updateUrl ?? '');
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text(
+          '自定义更新源（可选）',
+          style: TextStyle(fontSize: 20, fontWeight: FontWeight.w800),
+        ),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: <Widget>[
+            const Text(
+              '留空就用 GitHub 官方发布页检查更新。\n如果家人手机打不开 GitHub，可以在这里填 Gitee 上的 latest.json 地址。',
+              style: TextStyle(
+                fontSize: 14.5,
+                color: AppColors.inkSub,
+                height: 1.45,
+              ),
+            ),
+            const SizedBox(height: 12),
+            TextField(
+              controller: ctrl,
+              keyboardType: TextInputType.url,
+              style: const TextStyle(fontSize: 15),
+              decoration: const InputDecoration(
+                hintText: 'https://gitee.com/…/raw/master/latest.json',
+              ),
+            ),
+          ],
+        ),
+        actions: <Widget>[
+          TextButton(
+            onPressed: () => Navigator.of(ctx).pop(false),
+            child: const Text('取消', style: TextStyle(fontSize: 17)),
+          ),
+          TextButton(
+            onPressed: () => Navigator.of(ctx).pop(true),
+            child: const Text(
+              '保存',
+              style: TextStyle(fontSize: 17, fontWeight: FontWeight.w800),
+            ),
+          ),
+        ],
+      ),
+    );
+    final text = ctrl.text.trim();
+    ctrl.dispose();
+    if (ok == true) {
+      await app.setUpdateUrl(text);
+      if (mounted) {
+        showAppSnack(context, text.isEmpty ? '已恢复默认更新源' : '已保存自定义更新源');
+      }
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final app = AppScope.of(context);
@@ -368,7 +427,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                         _InfoRow(label: '仓库', value: cfg?.repoFull ?? ''),
                         _InfoRow(label: '正式分支', value: branch),
                         _InfoRow(label: '同步密钥指纹', value: fp),
-                        _InfoRow(label: '软件版本', value: '1.0.6', last: true),
+                        _InfoRow(label: '软件版本', value: kAppVersion, last: true),
                       ],
                     ),
                   ),
@@ -458,6 +517,38 @@ class _SettingsScreenState extends State<SettingsScreen> {
                             title: '每页显示人数',
                             subtitle: '当前每页 ${app.listPageSize} 人，点这里修改',
                             onTap: () => _pickPageSize(app),
+                          ),
+                      ],
+                    ),
+                  ),
+
+                  const _SectionLabel('软件更新'),
+                  AppCard(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 6,
+                      vertical: 4,
+                    ),
+                    child: Column(
+                      children: <Widget>[
+                        _Tile(
+                          icon: Icons.system_update_alt_rounded,
+                          title: app.checkingUpdate ? '正在检查更新…' : '检查更新',
+                          subtitle: app.updateError != null
+                              ? '上次检查失败：${app.updateError}'
+                              : '当前版本 v$kAppVersion，点这里看看有没有新版本',
+                          onTap: app.checkingUpdate
+                              ? null
+                              : () =>
+                                    checkUpdateAndPrompt(context, manual: true),
+                        ),
+                        if (role == AppRole.admin)
+                          _Tile(
+                            icon: Icons.link_rounded,
+                            title: '自定义更新源',
+                            subtitle: (cfg?.updateUrl ?? '').isEmpty
+                                ? '当前：GitHub 官方发布页（默认）'
+                                : cfg!.updateUrl,
+                            onTap: () => _editUpdateUrl(app),
                           ),
                       ],
                     ),
@@ -657,7 +748,7 @@ class _Tile extends StatelessWidget {
   final String title;
   final String subtitle;
   final Color? titleColor;
-  final VoidCallback onTap;
+  final VoidCallback? onTap;
 
   const _Tile({
     required this.icon,

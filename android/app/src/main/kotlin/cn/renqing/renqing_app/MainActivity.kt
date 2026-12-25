@@ -1,13 +1,20 @@
 package cn.renqing.renqing_app
 
+import android.Manifest
+import android.app.AlarmManager
+import android.app.NotificationManager
+import android.content.Context
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.net.Uri
+import android.os.Build
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
 import android.provider.MediaStore
+import android.provider.Settings
 import android.speech.RecognizerIntent
 import android.speech.tts.TextToSpeech
 import androidx.core.content.FileProvider
@@ -18,6 +25,10 @@ import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodChannel
 import java.io.File
+import java.net.HttpURLConnection
+import java.net.URL
+import java.security.MessageDigest
+import java.util.Base64
 import java.util.Locale
 
 class MainActivity : FlutterActivity() {
@@ -33,6 +44,11 @@ class MainActivity : FlutterActivity() {
     private val reqCamera = 1001
     private val reqGallery = 1002
     private val reqVoice = 1003
+    private val reqPhotoCamera = 1004
+    private val reqPhotoGallery = 1005
+    private val reqNotifPerm = 2001
+    private var pendingPhotoResult: MethodChannel.Result? = null
+    private var photoCameraFile: File? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -123,6 +139,51 @@ class MainActivity : FlutterActivity() {
                 "voiceSearch" -> {
                     startVoiceSearch(result)
                 }
+                "scheduleReminder" -> {
+                    val id = call.argument<String>("id") ?: ""
+                    val title = call.argument<String>("title") ?: "人情簿回礼提醒"
+                    val body = call.argument<String>("body") ?: "记得回礼"
+                    val millis = call.argument<Number>("millis")?.toLong() ?: 0L
+                    if (id.isNotEmpty() && millis > 0) {
+                        ensureNotifPermission()
+                        try {
+                            ReminderScheduler.schedule(this, id, title, body, millis)
+                        } catch (_: Exception) {
+                        }
+                    }
+                    result.success(null)
+                }
+                "cancelReminder" -> {
+                    val id = call.argument<String>("id") ?: ""
+                    if (id.isNotEmpty()) {
+                        try {
+                            ReminderScheduler.cancel(this, id)
+                        } catch (_: Exception) {
+                        }
+                    }
+                    result.success(null)
+                }
+                "pickPhoto" -> {
+                    val source = call.argument<String>("source") ?: "camera"
+                    startPickPhoto(source, result)
+                }
+                "shareText" -> {
+                    val text = call.argument<String>("text") ?: ""
+                    val subject = call.argument<String>("subject") ?: "人情簿"
+                    shareText(text, subject, result)
+                }
+                "shareFile" -> {
+                    val fileName = call.argument<String>("fileName") ?: "renqing.csv"
+                    val content = call.argument<String>("content") ?: ""
+                    val mime = call.argument<String>("mime") ?: "text/csv"
+                    shareFile(fileName, content, mime, result)
+                }
+                "downloadAndInstall" -> {
+                    val url = call.argument<String>("url") ?: ""
+                    val sha = call.argument<String>("sha256") ?: ""
+                    val fileName = call.argument<String>("fileName") ?: "renqing-update.apk"
+                    downloadAndInstall(url, sha, fileName, result)
+                }
                 "exitApp" -> {
                     result.success(null)
                     finishAndRemoveTask()
@@ -168,6 +229,198 @@ class MainActivity : FlutterActivity() {
         } else {
             result.error("TTS_SPEAK_FAIL", "朗读失败，请检查手机文字转语音设置或媒体音量", null)
         }
+    }
+
+    private fun ensureNotifPermission() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            try {
+                if (checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
+                    requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), reqNotifPerm)
+                }
+            } catch (_: Exception) {
+            }
+        }
+    }
+
+    private fun startPickPhoto(source: String, result: MethodChannel.Result) {
+        if (pendingPhotoResult != null) {
+            result.error("BUSY", "正在选择照片，请稍候", null)
+            return
+        }
+        pendingPhotoResult = result
+        val intent: Intent
+        val req: Int
+        if (source == "gallery") {
+            intent = Intent(Intent.ACTION_GET_CONTENT).apply {
+                type = "image/*"
+                addCategory(Intent.CATEGORY_OPENABLE)
+            }
+            req = reqPhotoGallery
+        } else {
+            val file = File(cacheDir, "credential_${System.currentTimeMillis()}.jpg")
+            photoCameraFile = file
+            val uri = FileProvider.getUriForFile(this, "$packageName.fileprovider", file)
+            intent = Intent(MediaStore.ACTION_IMAGE_CAPTURE).apply {
+                putExtra(MediaStore.EXTRA_OUTPUT, uri)
+                addFlags(Intent.FLAG_GRANT_WRITE_URI_PERMISSION or Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            }
+            req = reqPhotoCamera
+        }
+        try {
+            startActivityForResult(intent, req)
+        } catch (e: Exception) {
+            pendingPhotoResult = null
+            result.error("NO_APP", "没有找到可用的相机或相册应用", e.message)
+        }
+    }
+
+    private fun compressPhoto(bitmap: Bitmap): String {
+        var bmp = bitmap
+        val maxSide = maxOf(bmp.width, bmp.height)
+        if (maxSide > 1000) {
+            val scale = 1000f / maxSide
+            val nw = maxOf(1, (bmp.width * scale).toInt())
+            val nh = maxOf(1, (bmp.height * scale).toInt())
+            bmp = Bitmap.createScaledBitmap(bmp, nw, nh, true)
+        }
+        val baos = java.io.ByteArrayOutputStream()
+        bmp.compress(Bitmap.CompressFormat.JPEG, 58, baos)
+        val bytes = baos.toByteArray()
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            return Base64.getEncoder().encodeToString(bytes)
+        }
+        return android.util.Base64.encodeToString(bytes, android.util.Base64.NO_WRAP)
+    }
+
+    private fun shareText(text: String, subject: String, result: MethodChannel.Result) {
+        try {
+            val send = Intent(Intent.ACTION_SEND).apply {
+                type = "text/plain"
+                putExtra(Intent.EXTRA_SUBJECT, subject)
+                putExtra(Intent.EXTRA_TEXT, text)
+            }
+            startActivity(Intent.createChooser(send, "分享到"))
+            result.success(null)
+        } catch (e: Exception) {
+            result.error("SHARE_FAIL", "没有找到可用的分享应用", e.message)
+        }
+    }
+
+    private fun shareFile(fileName: String, content: String, mime: String, result: MethodChannel.Result) {
+        try {
+            val dir = File(cacheDir, "exports")
+            if (!dir.exists()) dir.mkdirs()
+            val safeName = fileName.replace("/", "_").replace("\\", "_")
+            val f = File(dir, safeName)
+            f.writeText(content, Charsets.UTF_8)
+            val uri = FileProvider.getUriForFile(this, "$packageName.fileprovider", f)
+            val send = Intent(Intent.ACTION_SEND).apply {
+                type = mime
+                putExtra(Intent.EXTRA_STREAM, uri)
+                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            }
+            startActivity(Intent.createChooser(send, "分享清单"))
+            result.success(null)
+        } catch (e: Exception) {
+            result.error("SHARE_FAIL", "生成清单失败：${e.message ?: "未知错误"}", e.message)
+        }
+    }
+
+    private fun sha256Of(file: File): String {
+        val md = MessageDigest.getInstance("SHA-256")
+        file.inputStream().use { input ->
+            val buf = ByteArray(8192)
+            while (true) {
+                val n = input.read(buf)
+                if (n <= 0) break
+                md.update(buf, 0, n)
+            }
+        }
+        return md.digest().joinToString("") { "%02x".format(it) }
+    }
+
+    private fun downloadAndInstall(url: String, expectedSha: String, fileName: String, result: MethodChannel.Result) {
+        if (url.isBlank()) {
+            result.error("BAD_URL", "更新地址为空", null)
+            return
+        }
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O &&
+            !packageManager.canRequestPackageInstalls()
+        ) {
+            try {
+                val intent = Intent(
+                    Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
+                    Uri.parse("package:$packageName")
+                ).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                startActivity(intent)
+                result.error("NEED_PERMISSION", "请先打开“允许安装未知应用”开关，返回后再点一次“立即更新”", null)
+            } catch (e: Exception) {
+                result.error("NEED_PERMISSION", "请在系统设置里允许本应用安装未知应用，再点一次“立即更新”", e.message)
+            }
+            return
+        }
+        Thread {
+            try {
+                val safeName = fileName.replace("/", "_").replace("\\", "_")
+                val outFile = File(cacheDir, safeName)
+                var current = URL(url)
+                var conn: HttpURLConnection? = null
+                var redirects = 0
+                while (redirects < 6) {
+                    conn = (current.openConnection() as HttpURLConnection).apply {
+                        instanceFollowRedirects = false
+                        connectTimeout = 20000
+                        readTimeout = 60000
+                        setRequestProperty("User-Agent", "renqing-app")
+                    }
+                    val code = conn.responseCode
+                    if (code in 300..399) {
+                        val loc = conn.getHeaderField("Location")
+                        conn.disconnect()
+                        if (loc.isNullOrBlank()) throw Exception("下载地址跳转失败")
+                        current = URL(current, loc)
+                        redirects++
+                        continue
+                    }
+                    if (code != 200) throw Exception("下载失败（HTTP $code）")
+                    break
+                }
+                val c = conn ?: throw Exception("无法连接下载服务器")
+                c.inputStream.use { input ->
+                    outFile.outputStream().use { output ->
+                        input.copyTo(output)
+                    }
+                }
+                c.disconnect()
+                if (outFile.length() < 1024) {
+                    throw Exception("下载的安装包不完整")
+                }
+                if (expectedSha.isNotBlank()) {
+                    val actual = sha256Of(outFile)
+                    if (!actual.equals(expectedSha, ignoreCase = true)) {
+                        outFile.delete()
+                        throw Exception("安装包校验失败（SHA-256 不一致），已删除，请稍后重试")
+                    }
+                }
+                runOnUiThread {
+                    try {
+                        val uri = FileProvider.getUriForFile(this, "$packageName.fileprovider", outFile)
+                        val intent = Intent(Intent.ACTION_VIEW).apply {
+                            setDataAndType(uri, "application/vnd.android.package-archive")
+                            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
+                        }
+                        startActivity(intent)
+                        result.success(null)
+                    } catch (e: Exception) {
+                        result.error("INSTALL_FAIL", "打开安装界面失败：${e.message}", null)
+                    }
+                }
+            } catch (e: Exception) {
+                runOnUiThread {
+                    result.error("DOWNLOAD_FAIL", e.message ?: "下载失败，请检查网络后重试", null)
+                }
+            }
+        }.start()
     }
 
     private fun startVoiceSearch(result: MethodChannel.Result) {
@@ -225,6 +478,43 @@ class MainActivity : FlutterActivity() {
     @Deprecated("Deprecated in Java")
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
         super.onActivityResult(requestCode, resultCode, data)
+        if (requestCode == reqPhotoCamera || requestCode == reqPhotoGallery) {
+            val result = pendingPhotoResult ?: return
+            pendingPhotoResult = null
+            if (resultCode != RESULT_OK) {
+                result.success(null)
+                return
+            }
+            val bitmap = try {
+                if (requestCode == reqPhotoCamera) {
+                    val f = photoCameraFile
+                    if (f != null && f.exists()) {
+                        val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+                        BitmapFactory.decodeFile(f.path, bounds)
+                        val opts = BitmapFactory.Options().apply {
+                            inSampleSize = sampleScale(bounds.outWidth, bounds.outHeight)
+                        }
+                        BitmapFactory.decodeFile(f.path, opts)
+                    } else null
+                } else {
+                    data?.data?.let { decodeUriScaled(it) }
+                }
+            } catch (e: Exception) {
+                null
+            }
+            if (bitmap == null) {
+                result.error("READ_FAIL", "读取照片失败，请重试", null)
+                return
+            }
+            try {
+                val b64 = compressPhoto(bitmap)
+                if (!bitmap.isRecycled) bitmap.recycle()
+                result.success(b64)
+            } catch (e: Exception) {
+                result.error("COMPRESS_FAIL", "处理照片失败：${e.message}", null)
+            }
+            return
+        }
         if (requestCode == reqVoice) {
             val result = pendingVoiceResult ?: return
             pendingVoiceResult = null

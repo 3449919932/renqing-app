@@ -7,10 +7,12 @@ import 'done_list_screen.dart';
 import 'due_list_screen.dart';
 import 'edit_screen.dart';
 import 'import_export_screen.dart';
+import 'people_screen.dart';
 import 'recycle_screen.dart';
 import 'review_screen.dart';
 import 'settings_screen.dart';
 import 'stats_screen.dart';
+import 'update_dialog.dart';
 import 'theme.dart';
 import 'widgets.dart';
 
@@ -24,6 +26,16 @@ class HomeScreen extends StatefulWidget {
 class _HomeScreenState extends State<HomeScreen> {
   final GlobalKey<ScaffoldState> _scaffoldKey = GlobalKey<ScaffoldState>();
 
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      // 启动时静默检查一次更新，有新版本就在首页显示提示条。
+      AppScope.of(context).checkForUpdate(silent: true);
+    });
+  }
+
   String _dateLine() {
     final n = DateTime.now();
     const week = <String>['星期一', '星期二', '星期三', '星期四', '星期五', '星期六', '星期日'];
@@ -36,6 +48,7 @@ class _HomeScreenState extends State<HomeScreen> {
     final ok = await app.refresh();
     if (!mounted) return;
     if (ok) {
+      app.checkForUpdate(silent: true);
       if (app.skippedPending > 0) {
         showAppSnack(
           context,
@@ -152,6 +165,79 @@ class _HomeScreenState extends State<HomeScreen> {
                           ),
                         ),
                       ),
+
+                    if (app.dueReminders.isNotEmpty)
+                      _NoticeBanner(
+                        icon: Icons.notifications_active_outlined,
+                        color: AppColors.red,
+                        bg: AppColors.redSoft,
+                        text:
+                            '今天该回礼：${app.dueReminders.take(3).map((r) => '${r.name} ${fmtYuan(r.balance)}').join('、')}${app.dueReminders.length > 3 ? ' 等 ${app.dueReminders.length} 条' : ''}，点这里查看',
+                        actionLabel: '去看看',
+                        onTap: () => Navigator.of(context).push(
+                          MaterialPageRoute<void>(
+                            builder: (_) => const DueListScreen(),
+                          ),
+                        ),
+                      )
+                    else if (app.upcomingReminders.isNotEmpty)
+                      _NoticeBanner(
+                        icon: Icons.alarm_rounded,
+                        color: AppColors.amber,
+                        bg: AppColors.amberSoft,
+                        text:
+                            '7 天内要回礼：${app.upcomingReminders.take(3).map((r) => '${r.name}（${r.remindDate.substring(5)}）').join('、')}${app.upcomingReminders.length > 3 ? ' 等 ${app.upcomingReminders.length} 条' : ''}',
+                        actionLabel: '查看',
+                        onTap: () => Navigator.of(context).push(
+                          MaterialPageRoute<void>(
+                            builder: (_) => const DueListScreen(),
+                          ),
+                        ),
+                      ),
+                    if (app.availableUpdate != null)
+                      _NoticeBanner(
+                        icon: Icons.system_update_alt_rounded,
+                        color: AppColors.green,
+                        bg: AppColors.greenSoft,
+                        text:
+                            '发现新版本 v${app.availableUpdate!.version}，点这里更新（数据不会丢）',
+                        actionLabel: '去更新',
+                        onTap: () =>
+                            showUpdateDialog(context, app.availableUpdate!),
+                      ),
+
+                    if (canEdit) ...<Widget>[
+                      SizedBox(
+                        width: double.infinity,
+                        height: 64,
+                        child: FilledButton.icon(
+                          onPressed: () => Navigator.of(context).push(
+                            MaterialPageRoute<void>(
+                              builder: (_) => const EditScreen(isNew: true),
+                            ),
+                          ),
+                          icon: const Icon(Icons.add_rounded, size: 30),
+                          label: const Text(
+                            '＋ 记一笔',
+                            style: TextStyle(
+                              fontSize: 24,
+                              fontWeight: FontWeight.w900,
+                              letterSpacing: 1,
+                            ),
+                          ),
+                          style: FilledButton.styleFrom(
+                            backgroundColor: AppColors.red,
+                            foregroundColor: Colors.white,
+                            minimumSize: const Size.fromHeight(64),
+                            shape: RoundedRectangleBorder(
+                              borderRadius: BorderRadius.circular(22),
+                            ),
+                            elevation: 0,
+                          ),
+                        ),
+                      ),
+                      const SizedBox(height: 18),
+                    ],
 
                     _HomeBigButton(
                       label: '待回礼',
@@ -343,6 +429,11 @@ class _HomeScreenState extends State<HomeScreen> {
                       onTap: () =>
                           _closeDrawerAndPush(const EditScreen(isNew: true)),
                     ),
+                  _DrawerItem(
+                    icon: Icons.people_alt_outlined,
+                    label: '按人查看往来',
+                    onTap: () => _closeDrawerAndPush(const PeopleScreen()),
+                  ),
                   if (isAdmin)
                     _DrawerItem(
                       icon: Icons.fact_check_outlined,

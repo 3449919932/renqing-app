@@ -2,6 +2,7 @@ import AVFoundation
 import Flutter
 import Speech
 import UIKit
+import UserNotifications
 import Vision
 
 @main
@@ -10,6 +11,7 @@ import Vision
 {
   private let synthesizer = AVSpeechSynthesizer()
   private var ocrResult: FlutterResult?
+  private var photoResult: FlutterResult?
 
   private let speechAudioEngine = AVAudioEngine()
   private var speechRecognizer: SFSpeechRecognizer?
@@ -55,6 +57,35 @@ import Vision
         result(nil)
       case "voiceSearch":
         self.startVoiceSearch(result: result)
+      case "scheduleReminder":
+        let id = (args?["id"] as? String) ?? ""
+        let title = (args?["title"] as? String) ?? "人情簿回礼提醒"
+        let body = (args?["body"] as? String) ?? "记得回礼"
+        let millis = (args?["millis"] as? NSNumber)?.doubleValue ?? 0
+        self.scheduleReminder(id: id, title: title, body: body, millis: millis)
+        result(nil)
+      case "cancelReminder":
+        let id = (args?["id"] as? String) ?? ""
+        if !id.isEmpty {
+          let identifier = "renqing_reminder_\(id)"
+          UNUserNotificationCenter.current().removePendingNotificationRequests(withIdentifiers: [identifier])
+          UNUserNotificationCenter.current().removeDeliveredNotifications(withIdentifiers: [identifier])
+        }
+        result(nil)
+      case "pickPhoto":
+        let source = (args?["source"] as? String) ?? "camera"
+        self.pickPhoto(source: source, result: result)
+      case "shareText":
+        let text = (args?["text"] as? String) ?? ""
+        self.shareText(text, result: result)
+      case "shareFile":
+        let fileName = (args?["fileName"] as? String) ?? "renqing.csv"
+        let content = (args?["content"] as? String) ?? ""
+        self.shareFile(fileName: fileName, content: content, result: result)
+      case "installIosUpdate":
+        let ipaUrl = (args?["ipaUrl"] as? String) ?? ""
+        let pageUrl = (args?["pageUrl"] as? String) ?? ""
+        self.installIosUpdate(ipaUrl: ipaUrl, pageUrl: pageUrl, result: result)
       case "exitApp":
         result(nil)
         DispatchQueue.main.async {
@@ -260,6 +291,123 @@ import Vision
     }
   }
 
+  private func scheduleReminder(id: String, title: String, body: String, millis: Double) {
+    if id.isEmpty || millis <= 0 { return }
+    let identifier = "renqing_reminder_\(id)"
+    let center = UNUserNotificationCenter.current()
+    center.removePendingNotificationRequests(withIdentifiers: [identifier])
+    let date = Date(timeIntervalSince1970: millis / 1000.0)
+    let interval = max(1.0, date.timeIntervalSinceNow)
+    center.requestAuthorization(options: [.alert, .sound, .badge]) { granted, _ in
+      guard granted else { return }
+      let content = UNMutableNotificationContent()
+      content.title = title
+      content.body = body
+      content.sound = UNNotificationSound.default
+      let trigger = UNTimeIntervalNotificationTrigger(timeInterval: interval, repeats: false)
+      let request = UNNotificationRequest(identifier: identifier, content: content, trigger: trigger)
+      center.add(request, withCompletionHandler: nil)
+    }
+  }
+
+  private func pickPhoto(source: String, result: @escaping FlutterResult) {
+    if photoResult != nil || ocrResult != nil {
+      result(FlutterError(code: "BUSY", message: "正在选择照片，请稍候", details: nil))
+      return
+    }
+    let picker = UIImagePickerController()
+    picker.delegate = self
+    picker.allowsEditing = false
+    if source == "gallery" {
+      picker.sourceType = .photoLibrary
+    } else {
+      if UIImagePickerController.isSourceTypeAvailable(.camera) {
+        picker.sourceType = .camera
+      } else {
+        result(FlutterError(code: "NO_CAMERA", message: "没有找到可用的相机", details: nil))
+        return
+      }
+    }
+    guard let host = topViewController() else {
+      result(FlutterError(code: "NO_VC", message: "无法打开相机或相册", details: nil))
+      return
+    }
+    photoResult = result
+    host.present(picker, animated: true)
+  }
+
+  private func shareText(_ text: String, result: @escaping FlutterResult) {
+    guard let host = topViewController() else {
+      result(FlutterError(code: "NO_VC", message: "暂时无法打开分享面板", details: nil))
+      return
+    }
+    let vc = UIActivityViewController(activityItems: [text], applicationActivities: nil)
+    if let pop = vc.popoverPresentationController {
+      pop.sourceView = host.view
+      pop.sourceRect = CGRect(x: host.view.bounds.midX, y: host.view.bounds.maxY - 80, width: 1, height: 1)
+      pop.permittedArrowDirections = []
+    }
+    host.present(vc, animated: true) {
+      result(nil)
+    }
+  }
+
+  private func shareFile(fileName: String, content: String, result: @escaping FlutterResult) {
+    guard let host = topViewController() else {
+      result(FlutterError(code: "NO_VC", message: "暂时无法打开分享面板", details: nil))
+      return
+    }
+    let safeName = fileName.replacingOccurrences(of: "/", with: "_").replacingOccurrences(of: "\\", with: "_")
+    let url = FileManager.default.temporaryDirectory.appendingPathComponent(safeName)
+    do {
+      try content.write(to: url, atomically: true, encoding: .utf8)
+    } catch {
+      result(FlutterError(code: "SHARE_FAIL", message: "生成清单文件失败", details: error.localizedDescription))
+      return
+    }
+    let vc = UIActivityViewController(activityItems: [url], applicationActivities: nil)
+    if let pop = vc.popoverPresentationController {
+      pop.sourceView = host.view
+      pop.sourceRect = CGRect(x: host.view.bounds.midX, y: host.view.bounds.maxY - 80, width: 1, height: 1)
+      pop.permittedArrowDirections = []
+    }
+    host.present(vc, animated: true) {
+      result(nil)
+    }
+  }
+
+  private func installIosUpdate(ipaUrl: String, pageUrl: String, result: @escaping FlutterResult) {
+    let trimmed = ipaUrl.trimmingCharacters(in: .whitespacesAndNewlines)
+    if trimmed.isEmpty {
+      result(FlutterError(code: "NO_URL", message: "更新信息里没有 iPhone 安装包地址", details: nil))
+      return
+    }
+    var allowed = CharacterSet.urlQueryAllowed
+    allowed.remove(charactersIn: ":#[]@!$&'()*+,;=?")
+    if let encoded = trimmed.addingPercentEncoding(withAllowedCharacters: allowed),
+      let schemeUrl = URL(string: "apple-magnifier://install?url=\(encoded)")
+    {
+      UIApplication.shared.open(schemeUrl, options: [:]) { [weak self] success in
+        DispatchQueue.main.async {
+          if success {
+            result("trollstore")
+            return
+          }
+          if let page = URL(string: pageUrl), !pageUrl.isEmpty {
+            UIApplication.shared.open(page, options: [:]) { _ in
+              result("browser")
+            }
+          } else {
+            result(FlutterError(code: "NO_TROLLSTORE", message: "没能唤起 TrollStore。请打开 TrollStore，把新版 IPA 链接粘贴进去安装", details: nil))
+          }
+          _ = self
+        }
+      }
+    } else {
+      result(FlutterError(code: "BAD_URL", message: "更新地址格式不正确", details: nil))
+    }
+  }
+
   private func topViewController() -> UIViewController? {
     let scenes = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
     let window = scenes.flatMap { $0.windows }.first(where: { $0.isKeyWindow }) ?? scenes.first?.windows.first
@@ -298,6 +446,11 @@ import Vision
 
   func imagePickerControllerDidCancel(_ picker: UIImagePickerController) {
     picker.dismiss(animated: true)
+    if let pending = photoResult {
+      photoResult = nil
+      pending(nil)
+      return
+    }
     ocrResult?(nil)
     ocrResult = nil
   }
@@ -309,6 +462,17 @@ import Vision
     let image = info[.originalImage] as? UIImage
     picker.dismiss(animated: true) { [weak self] in
       guard let self = self else { return }
+      if let pending = self.photoResult {
+        self.photoResult = nil
+        guard let normalized = image.flatMap({ self.resizedImage($0, maxSide: 1000) }),
+          let data = normalized.jpegData(compressionQuality: 0.58)
+        else {
+          pending(FlutterError(code: "READ_FAIL", message: "处理照片失败，请重试", details: nil))
+          return
+        }
+        pending(data.base64EncodedString())
+        return
+      }
       guard let normalized = image.flatMap({ self.normalizedImage($0) }),
         let cgImage = normalized.cgImage
       else {
@@ -317,6 +481,22 @@ import Vision
         return
       }
       self.recognize(cgImage: cgImage)
+    }
+  }
+
+  private func resizedImage(_ image: UIImage, maxSide: CGFloat) -> UIImage? {
+    let normalized = normalizedImage(image) ?? image
+    let w = normalized.size.width
+    let h = normalized.size.height
+    let longest = max(w, h)
+    if longest <= maxSide { return normalized }
+    let scale = maxSide / longest
+    let newSize = CGSize(width: max(1, w * scale), height: max(1, h * scale))
+    let format = UIGraphicsImageRendererFormat.default()
+    format.scale = 1
+    let renderer = UIGraphicsImageRenderer(size: newSize, format: format)
+    return renderer.image { _ in
+      normalized.draw(in: CGRect(origin: .zero, size: newSize))
     }
   }
 

@@ -179,3 +179,80 @@ List<RecordModel> filterRecordsByQuery(
     return hay.contains(q);
   }).toList();
 }
+
+/// 按人汇总的往来情况。
+class PersonSummary {
+  final String name;
+  final int totalIn;
+  final int totalBack;
+  final int count;
+
+  const PersonSummary({
+    required this.name,
+    required this.totalIn,
+    required this.totalBack,
+    required this.count,
+  });
+
+  int get balance => totalIn - totalBack; // >0 我们欠对方；<0 对方多给
+}
+
+/// 把所有未删除记录按姓名聚合（同名合并，忽略前后空格）。
+List<PersonSummary> computePeople(List<RecordModel> all) {
+  final map = <String, List<int>>{}; // [totalIn, totalBack, count]
+  for (final r in all) {
+    if (r.isDeleted) continue;
+    final name = r.name.trim();
+    if (name.isEmpty) continue;
+    final e = map.putIfAbsent(name, () => <int>[0, 0, 0]);
+    e[0] += r.moneyIn;
+    e[1] += r.moneyBack;
+    e[2] += 1;
+  }
+  final out = map.entries
+      .map(
+        (e) => PersonSummary(
+          name: e.key,
+          totalIn: e.value[0],
+          totalBack: e.value[1],
+          count: e.value[2],
+        ),
+      )
+      .toList();
+  out.sort((a, b) {
+    final c = b.balance.compareTo(a.balance);
+    if (c != 0) return c;
+    return b.count.compareTo(a.count);
+  });
+  return out;
+}
+
+/// 对比草稿与旧记录，写成人话，用于修改历史。
+String describeRecordEdit(RecordModel? old, RecordModel draft) {
+  final parts = <String>[];
+  void cmp(String label, String a, String b) {
+    if (a != b) {
+      parts.add(a.isEmpty ? '$label 改为“$b”' : '$label 从“$a”改为“$b”');
+    }
+  }
+
+  if (old == null) {
+    return '新增：${draft.name} ${draft.event} 他给${fmtYuan(draft.moneyIn)} 我给${fmtYuan(draft.moneyBack)}';
+  }
+  cmp('姓名', old.name, draft.name);
+  cmp('关系', old.relation, draft.relation);
+  cmp('事由', old.event, draft.event);
+  cmp('事由日期', old.eventDate, draft.eventDate);
+  cmp('他给我', fmtYuan(old.moneyIn), fmtYuan(draft.moneyIn));
+  cmp('我给他', fmtYuan(old.moneyBack), fmtYuan(draft.moneyBack));
+  cmp('回礼日期', old.backDate, draft.backDate);
+  cmp('备注', old.remark, draft.remark);
+  cmp('提醒日期', old.remindDate, draft.remindDate);
+  if (old.photo != draft.photo) {
+    parts.add(draft.photo.isEmpty ? '删除了凭证照片' : '更换了凭证照片');
+  }
+  final os = old.isDeleted ? '回收站中' : old.statusLabel;
+  final ns = draft.isDeleted ? '回收站中' : draft.statusLabel;
+  if (os != ns) parts.add('状态从“$os”变为“$ns”');
+  return parts.isEmpty ? '保存（内容无变化）' : parts.join('；');
+}

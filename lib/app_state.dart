@@ -4,6 +4,8 @@ import 'dart:convert';
 import 'package:flutter/foundation.dart';
 
 import 'core/crypto.dart';
+import 'core/native_bridge.dart';
+import 'core/update_service.dart';
 import 'core/format.dart';
 import 'data/local_store.dart';
 import 'data/models.dart';
@@ -61,6 +63,11 @@ class AppState extends ChangeNotifier {
   String? lastSyncError;
   String? lastSyncAt;
 
+  // ---------- 应用内更新状态 ----------
+  UpdateInfo? availableUpdate;
+  bool checkingUpdate = false;
+  String? updateError;
+
   AppState(this.store);
 
   static const String _kToken = 'gitee_token';
@@ -90,6 +97,7 @@ class AppState extends ChangeNotifier {
     // 查看密码已取消：配置完整就直接进入首页（本机安全交给手机锁屏）
     phase = AppPhase.ready;
     notifyListeners();
+    unawaited(syncAllReminders());
   }
 
   // ---------- 基础读取 ----------
@@ -133,6 +141,164 @@ class AppState extends ChangeNotifier {
       if (r.id == id) return r;
     }
     return null;
+  }
+
+  /// 按姓名查该人的全部记录（未删除，最新在前）。
+  List<RecordModel> recordsForPerson(String name) {
+    final n = name.trim();
+    final list = main.list
+        .where((r) => !r.isDeleted && r.name.trim() == n)
+        .toList();
+    list.sort((a, b) {
+      final c = b.eventDate.compareTo(a.eventDate);
+      if (c != 0) return c;
+      return b.createTime.compareTo(a.createTime);
+    });
+    return list;
+  }
+
+  /// 按人汇总列表。
+  List<PersonSummary> get people => computePeople(main.list);
+
+  /// 备份前找同名相近记录，防止重复记账。
+  RecordModel? findSimilarRecord({
+    required String name,
+    required String event,
+    required int moneyIn,
+    String excludeId = '',
+  }) {
+    final n = name.trim();
+    if (n.isEmpty) return null;
+    final e = event.trim();
+    for (final r in main.list) {
+      if (r.isDeleted || r.id == excludeId) continue;
+      if (r.name.trim() != n) continue;
+      final sameEvent = e.isNotEmpty && r.event.trim() == e;
+      final sameMoney = moneyIn > 0 && r.moneyIn == moneyIn;
+      final closeMoney =
+          moneyIn > 0 &&
+          r.moneyIn > 0 &&
+          ((r.moneyIn - moneyIn).abs() <=
+              (r.moneyIn > moneyIn ? r.moneyIn : moneyIn) * 0.1);
+      if ((sameEvent && (sameMoney || closeMoney || r.moneyIn == 0)) ||
+          (sameMoney && closeMoney)) {
+        return r;
+      }
+    }
+    return null;
+  }
+
+  /// 有提醒日期且已到期（今天或更早）的待回礼记录。
+  List<RecordModel> get dueReminders {
+    final today = todayYmd();
+    final list = dueRecords
+        .where(
+          (r) =>
+              r.remindDate.isNotEmpty &&
+              isValidYmd(r.remindDate) &&
+              r.remindDate.compareTo(today) <= 0,
+        )
+        .toList();
+    list.sort((a, b) => a.remindDate.compareTo(b.remindDate));
+    return list;
+  }
+
+  /// 未来 7 天内要提醒的待回礼。
+  List<RecordModel> get upcomingReminders {
+    final now = DateTime.now();
+    final today = todayYmd();
+    final end = DateTime(
+      now.year,
+      now.month,
+      now.day,
+    ).add(const Duration(days: 7));
+    final endYmd =
+        '${end.year}-${end.month.toString().padLeft(2, '0')}-${end.day.toString().padLeft(2, '0')}';
+    final list = dueRecords
+        .where(
+          (r) =>
+              r.remindDate.isNotEmpty &&
+              isValidYmd(r.remindDate) &&
+              r.remindDate.compareTo(today) > 0 &&
+              r.remindDate.compareTo(endYmd) <= 0,
+        )
+        .toList();
+    list.sort((a, b) => a.remindDate.compareTo(b.remindDate));
+    return list;
+  }
+
+  DateTime _reminderTime(String ymd) {
+    final p = ymd.split('-').map(int.parse).toList();
+    final at = DateTime(p[0], p[1], p[2], 9, 0);
+    final now = DateTime.now();
+    if (at.isBefore(now)) return now.add(const Duration(seconds: 3));
+    return at;
+  }
+
+  /// 把提醒写入系统日程通知（不支持的平台静默忽略）。
+  Future<void> _applyNativeReminder(RecordModel r) async {
+    if (r.id.isEmpty) return;
+    if (!r.isDue || r.remindDate.isEmpty || !isValidYmd(r.remindDate)) {
+      await NativeBridge.cancelReminder(r.id);
+      return;
+    }
+    final who = r.name.trim().isEmpty ? '亲友' : r.name.trim();
+    final event = r.event.trim().isEmpty ? '' : '（${r.event.trim()}）';
+    final body = '$who$event 还欠回礼 ${fmtYuan(r.balance)}，记得回礼';
+    await NativeBridge.scheduleReminder(
+      id: r.id,
+      title: '人情簿回礼提醒',
+      body: body,
+      at: _reminderTime(r.remindDate),
+    );
+  }
+
+  /// 把正式库里所有有提醒日期的记录重新同步到本机通知（启动/刷新后调用）。
+  Future<void> syncAllReminders() async {
+    if (role != AppRole.admin) return;
+    for (final r in main.list) {
+      if (r.remindDate.isNotEmpty) {
+        await _applyNativeReminder(r);
+      }
+    }
+  }
+
+  Future<void> saveRecordHistoryLocal(RecordModel r) async {
+    await _applyNativeReminder(r);
+  }
+
+  /// 保存自定义更新源地址（空串表示恢复默认 GitHub Release）。
+  Future<void> setUpdateUrl(String url) async {
+    final cfg = config;
+    if (cfg == null) return;
+    cfg.updateUrl = url.trim();
+    await store.saveConfig(cfg);
+    notifyListeners();
+  }
+
+  /// 检查更新。silent=true 时只更新 availableUpdate，不显示错误。
+  Future<UpdateInfo?> checkForUpdate({bool silent = false}) async {
+    if (checkingUpdate) return availableUpdate;
+    checkingUpdate = true;
+    if (!silent) updateError = null;
+    notifyListeners();
+    UpdateInfo? found;
+    try {
+      final info = await UpdateService.check(
+        customUrl: config?.updateUrl ?? '',
+      );
+      if (compareVersions(info.version, kAppVersion) > 0) {
+        found = info;
+      }
+      availableUpdate = found;
+      updateError = null;
+    } catch (e) {
+      if (!silent) updateError = _errText(e);
+    } finally {
+      checkingUpdate = false;
+      notifyListeners();
+    }
+    return found;
   }
 
   String _errText(Object e) {
@@ -581,12 +747,24 @@ class AppState extends ChangeNotifier {
     }
     final now = nowIsoStr();
 
+    final actor = cfg.role.label;
     if (cfg.role == AppRole.member) {
+      final old = isNew ? null : findRecord(draft.id);
+      final hist = <RecordChange>[
+        ...?old?.history,
+        RecordChange(
+          time: now,
+          user: actor,
+          action: isNew ? '成员新增' : '成员修改',
+          detail: describeRecordEdit(old, draft),
+        ),
+      ];
       final data = draft.copyWith(
         id: draft.id.isEmpty ? genUuid() : draft.id,
         createTime: isNew || draft.createTime.isEmpty ? now : draft.createTime,
         updateTime: now,
         isDeleted: false,
+        history: hist,
       );
       return _submitPending(
         changeType: isNew ? 'create' : 'update',
@@ -599,15 +777,23 @@ class AppState extends ChangeNotifier {
     final list = current.list
         .map((e) => RecordModel.fromJson(e.toJson()))
         .toList();
+    RecordModel saved;
     if (isNew) {
-      list.add(
-        draft.copyWith(
-          id: draft.id.isEmpty ? genUuid() : draft.id,
-          createTime: now,
-          updateTime: now,
-          isDeleted: false,
-        ),
+      saved = draft.copyWith(
+        id: draft.id.isEmpty ? genUuid() : draft.id,
+        createTime: now,
+        updateTime: now,
+        isDeleted: false,
+        history: <RecordChange>[
+          RecordChange(
+            time: now,
+            user: actor,
+            action: '新增',
+            detail: describeRecordEdit(null, draft),
+          ),
+        ],
       );
+      list.add(saved);
     } else {
       final idx = list.indexWhere((r) => r.id == draft.id);
       if (idx < 0) {
@@ -618,19 +804,31 @@ class AppState extends ChangeNotifier {
         );
       }
       final old = list[idx];
-      list[idx] = draft.copyWith(
+      saved = draft.copyWith(
         id: old.id,
         createTime: old.createTime,
         updateTime: now,
         isDeleted: old.isDeleted,
+        history: <RecordChange>[
+          ...old.history,
+          RecordChange(
+            time: now,
+            user: actor,
+            action: '修改',
+            detail: describeRecordEdit(old, draft),
+          ),
+        ],
       );
+      list[idx] = saved;
     }
     final newData = MainData(
       version: current.version + 1,
       updatedAt: now,
       list: list,
     );
-    return _adminCommit(newData);
+    final res = await _adminCommit(newData);
+    if (res.ok) await _applyNativeReminder(saved);
+    return res;
   }
 
   Future<SaveResult> deleteRecord(String id) async {
@@ -657,10 +855,24 @@ class AppState extends ChangeNotifier {
     final list = current.list
         .map((e) => RecordModel.fromJson(e.toJson()))
         .toList();
-    list[idx] = old.copyWith(isDeleted: true, updateTime: now);
-    return _adminCommit(
+    list[idx] = old.copyWith(
+      isDeleted: true,
+      updateTime: now,
+      history: <RecordChange>[
+        ...old.history,
+        RecordChange(
+          time: now,
+          user: cfg.role.label,
+          action: '删除',
+          detail: '移入回收站',
+        ),
+      ],
+    );
+    final res = await _adminCommit(
       MainData(version: current.version + 1, updatedAt: now, list: list),
     );
+    if (res.ok) await NativeBridge.cancelReminder(id);
+    return res;
   }
 
   Future<SaveResult> restoreRecord(String id) async {
@@ -675,10 +887,20 @@ class AppState extends ChangeNotifier {
     final list = current.list
         .map((e) => RecordModel.fromJson(e.toJson()))
         .toList();
-    list[idx] = list[idx].copyWith(isDeleted: false, updateTime: now);
-    return _adminCommit(
+    final old = list[idx];
+    list[idx] = old.copyWith(
+      isDeleted: false,
+      updateTime: now,
+      history: <RecordChange>[
+        ...old.history,
+        RecordChange(time: now, user: '管理员', action: '恢复', detail: '从回收站恢复'),
+      ],
+    );
+    final res = await _adminCommit(
       MainData(version: current.version + 1, updatedAt: now, list: list),
     );
+    if (res.ok) await _applyNativeReminder(list[idx]);
+    return res;
   }
 
   Future<SaveResult> purgeRecord(String id) async {
@@ -694,9 +916,11 @@ class AppState extends ChangeNotifier {
         .map((e) => RecordModel.fromJson(e.toJson()))
         .toList();
     list.removeAt(idx);
-    return _adminCommit(
+    final res = await _adminCommit(
       MainData(version: current.version + 1, updatedAt: now, list: list),
     );
+    if (res.ok) await NativeBridge.cancelReminder(id);
+    return res;
   }
 
   // ---------- 审核 ----------
@@ -717,6 +941,32 @@ class AppState extends ChangeNotifier {
     MainData newData;
     try {
       newData = applyPending(c.data, p.apply);
+      // 审核通过也留一条历史，方便日后查是谁改的、什么时候通过的。
+      final now = nowIsoStr();
+      final adjusted = newData.list.map((r) {
+        if (r.id != p.apply.data.id) return r;
+        return r.copyWith(
+          history: <RecordChange>[
+            ...r.history,
+            RecordChange(
+              time: now,
+              user: '管理员',
+              action: '审核通过',
+              detail:
+                  '${p.apply.changeType == 'create'
+                      ? '同意新增'
+                      : p.apply.changeType == 'delete'
+                      ? '同意删除'
+                      : '同意修改'}（提交人：${p.apply.submitUser}）',
+            ),
+          ],
+        );
+      }).toList();
+      newData = MainData(
+        version: newData.version,
+        updatedAt: newData.updatedAt,
+        list: adjusted,
+      );
     } catch (e) {
       return _errText(e);
     }
@@ -739,6 +989,9 @@ class AppState extends ChangeNotifier {
     await store.saveCache(nc);
     pendingList = pendingList.where((e) => e.fileName != p.fileName).toList();
     lastSyncAt = nc.fetchedAt;
+    for (final r in newData.list) {
+      if (r.id == p.apply.data.id) await _applyNativeReminder(r);
+    }
     notifyListeners();
 
     try {
@@ -818,5 +1071,29 @@ class AppState extends ChangeNotifier {
       MainData(version: current.version + 1, updatedAt: now, list: list),
     );
     return res.synced ? null : res.message;
+  }
+
+  /// 批量导入旧账（管理员）。返回导入条数；失败抛异常。
+  Future<int> importBulkRecords(List<RecordModel> records) async {
+    if (role != AppRole.admin) throw Exception('只有管理员可以批量导入');
+    if (records.isEmpty) return 0;
+    final current = cache?.data ?? MainData.empty();
+    final now = nowIsoStr();
+    final list = current.list
+        .map((e) => RecordModel.fromJson(e.toJson()))
+        .toList();
+    for (final r in records) {
+      list.add(
+        r.copyWith(id: r.id.isEmpty ? genUuid() : r.id, updateTime: now),
+      );
+    }
+    final res = await _adminCommit(
+      MainData(version: current.version + 1, updatedAt: now, list: list),
+    );
+    if (!res.ok) throw Exception(res.message);
+    for (final r in records) {
+      if (r.remindDate.isNotEmpty) await _applyNativeReminder(r);
+    }
+    return records.length;
   }
 }

@@ -124,6 +124,7 @@ class AppCard extends StatelessWidget {
   final EdgeInsetsGeometry padding;
   final Color color;
   final double radius;
+  final VoidCallback? onTap;
 
   const AppCard({
     super.key,
@@ -131,11 +132,12 @@ class AppCard extends StatelessWidget {
     this.padding = const EdgeInsets.all(18),
     this.color = AppColors.card,
     this.radius = 22,
+    this.onTap,
   });
 
   @override
   Widget build(BuildContext context) {
-    return Container(
+    final box = Container(
       padding: padding,
       decoration: BoxDecoration(
         color: color,
@@ -143,6 +145,15 @@ class AppCard extends StatelessWidget {
         border: Border.all(color: AppColors.border),
       ),
       child: child,
+    );
+    if (onTap == null) return box;
+    return Material(
+      color: Colors.transparent,
+      child: InkWell(
+        onTap: onTap,
+        borderRadius: BorderRadius.circular(radius),
+        child: box,
+      ),
     );
   }
 }

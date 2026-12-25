@@ -1,3 +1,5 @@
+import 'dart:convert';
+
 import 'package:material_ui/material_ui.dart';
 
 import '../core/format.dart';
@@ -7,19 +9,31 @@ import '../data/models.dart';
 import 'theme.dart';
 import 'widgets.dart';
 
-const List<String> kEventOptions = <String>['结婚', '丧礼', '寿宴', '生子', '乔迁', '接收'];
+const List<String> kEventOptions = <String>[
+  '结婚',
+  '满月',
+  '乔迁',
+  '升学',
+  '寿宴',
+  '丧礼',
+  '探病',
+  '过年',
+  '其他',
+];
 const List<String> kRelationOptions = <String>['亲戚', '朋友', '同事', '邻居', '同学'];
 
 class EditScreen extends StatefulWidget {
   final RecordModel? record;
   final bool isNew;
   final bool defaultDone;
+  final String initialName;
 
   const EditScreen({
     super.key,
     this.record,
     this.isNew = false,
     this.defaultDone = false,
+    this.initialName = '',
   });
 
   @override
@@ -35,10 +49,15 @@ class _EditScreenState extends State<EditScreen> {
   late final TextEditingController _moneyBack;
   late final TextEditingController _backDate;
   late final TextEditingController _remark;
+  late TextEditingController _remindDate;
+  String _photo = '';
   bool _busy = false;
   bool _ocrBusy = false;
+  bool _photoBusy = false;
   String? _ocrRaw;
   String? _error;
+  int _lastSpokenIn = -1;
+  int _lastSpokenBack = -1;
 
   bool get _isNew => widget.isNew || widget.record == null;
   String get _existingId => widget.record?.id ?? '';
@@ -47,7 +66,7 @@ class _EditScreenState extends State<EditScreen> {
   void initState() {
     super.initState();
     final r = widget.record;
-    _name = TextEditingController(text: r?.name ?? '');
+    _name = TextEditingController(text: r?.name ?? widget.initialName);
     _relation = TextEditingController(text: r?.relation ?? '');
     _event = TextEditingController(text: r?.event ?? '');
     _eventDate = TextEditingController(
@@ -61,6 +80,8 @@ class _EditScreenState extends State<EditScreen> {
     );
     _backDate = TextEditingController(text: r?.backDate ?? '');
     _remark = TextEditingController(text: r?.remark ?? '');
+    _remindDate = TextEditingController(text: r?.remindDate ?? '');
+    _photo = r?.photo ?? '';
     if (widget.defaultDone && r == null) {
       _event.text = '接收';
       _backDate.text = todayYmd();
@@ -77,6 +98,7 @@ class _EditScreenState extends State<EditScreen> {
     _moneyBack.dispose();
     _backDate.dispose();
     _remark.dispose();
+    _remindDate.dispose();
     super.dispose();
   }
 
@@ -264,6 +286,98 @@ class _EditScreenState extends State<EditScreen> {
     }
   }
 
+  Future<void> _pickPhoto(String source) async {
+    if (_photoBusy || _busy) return;
+    FocusScope.of(context).unfocus();
+    setState(() => _photoBusy = true);
+    try {
+      final b64 = await NativeBridge.pickPhoto(source: source);
+      if (!mounted) return;
+      if (b64 == null || b64.isEmpty) return;
+      setState(() => _photo = b64);
+      showAppSnack(context, '凭证照片已添加（已压缩，点保存后随记录一起保存）');
+    } catch (e) {
+      if (mounted) {
+        showAppSnack(context, NativeBridge.friendlyError(e), error: true);
+      }
+    } finally {
+      if (mounted) setState(() => _photoBusy = false);
+    }
+  }
+
+  void _setQuickAmount(TextEditingController c, int yuan) {
+    setState(() {
+      c.text = yuan.toString();
+      if (c == _moneyIn) _lastSpokenIn = -1;
+      if (c == _moneyBack) _lastSpokenBack = -1;
+    });
+  }
+
+  void _speakAmount(int cents) {
+    if (cents <= 0) return;
+    final text = fmtYuanUpper(cents).replaceAll('元整', '元');
+    NativeBridge.stopSpeak();
+    NativeBridge.speak('$text');
+  }
+
+  Widget _amountChips(TextEditingController c, bool isIn) {
+    return Padding(
+      padding: const EdgeInsets.only(top: 8),
+      child: Wrap(
+        spacing: 8,
+        runSpacing: 6,
+        children: const <int>[100, 200, 500, 800, 1000].map((v) {
+          return ActionChip(
+            label: Text(
+              '$v',
+              style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w800),
+            ),
+            onPressed: _busy ? null : () => _setQuickAmount(c, v),
+            backgroundColor: AppColors.bg,
+            side: const BorderSide(color: AppColors.border),
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(999),
+            ),
+            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+          );
+        }).toList(),
+      ),
+    );
+  }
+
+  Widget _upperRow(int cents, bool isIn) {
+    final has = cents > 0;
+    return Padding(
+      padding: const EdgeInsets.only(top: 6, left: 2),
+      child: Row(
+        children: <Widget>[
+          Expanded(
+            child: Text(
+              has ? '大写：${fmtYuanUpper(cents)}' : '大写：—',
+              style: TextStyle(
+                fontSize: has ? 20 : 16,
+                fontWeight: FontWeight.w900,
+                color: has
+                    ? (isIn ? AppColors.redDark : AppColors.greenDark)
+                    : AppColors.inkMuted,
+              ),
+            ),
+          ),
+          if (has)
+            IconButton(
+              tooltip: '听金额',
+              onPressed: () => _speakAmount(cents),
+              icon: Icon(
+                Icons.volume_up_rounded,
+                color: isIn ? AppColors.red : AppColors.green,
+                size: 26,
+              ),
+            ),
+        ],
+      ),
+    );
+  }
+
   Future<void> _save() async {
     if (_busy) return;
     FocusScope.of(context).unfocus();
@@ -303,8 +417,33 @@ class _EditScreenState extends State<EditScreen> {
       setState(() => _error = '“他给我”和“我给他”不能都为 0，至少填一个');
       return;
     }
+    final remindRaw = _remindDate.text.trim();
+    if (remindRaw.isNotEmpty && !isValidYmd(remindRaw)) {
+      setState(() => _error = '回礼提醒日期格式应为 2027-01-10（也可以点右侧日历选择）');
+      return;
+    }
 
     final event = _event.text.trim().isEmpty ? '接收' : _event.text.trim();
+
+    // 同名、同事由或金额接近：保存前提醒，防老人重复记账。
+    if (_isNew) {
+      final similar = app.findSimilarRecord(
+        name: name,
+        event: event,
+        moneyIn: inCents,
+      );
+      if (similar != null) {
+        final ok = await showConfirmDialog(
+          context,
+          title: '可能重复了',
+          message:
+              '已经有 ${similar.name} ${similar.event.isEmpty ? '记录' : similar.event} ${fmtYuan(similar.moneyIn)} 的记录（${similar.eventDate.isEmpty ? '无日期' : similar.eventDate}），还要再记一笔吗？',
+          confirmText: '仍要再记一笔',
+          cancelText: '不记了，去看看',
+        );
+        if (ok != true || !mounted) return;
+      }
+    }
     var backDate = backDateRaw;
     if (backCents > 0 && backDate.isEmpty) backDate = todayYmd();
     if (backCents == 0 && backDateRaw.isEmpty) backDate = '';
@@ -321,6 +460,9 @@ class _EditScreenState extends State<EditScreen> {
       moneyBack: backCents,
       backDate: backDate,
       remark: _remark.text.trim(),
+      remindDate: remindRaw,
+      photo: _photo,
+      history: old?.history ?? <RecordChange>[],
       createTime: _isNew ? now : (old?.createTime ?? now),
       updateTime: now,
       isDeleted: old?.isDeleted ?? false,
@@ -404,6 +546,14 @@ class _EditScreenState extends State<EditScreen> {
     final showOcr = _isNew
         ? !widget.defaultDone
         : (widget.record?.isDue ?? false);
+    final typedName = _name.text.trim();
+    final otherRecords = typedName.isEmpty
+        ? <RecordModel>[]
+        : app
+              .recordsForPerson(typedName)
+              .where((r) => r.id != _existingId)
+              .toList();
+    final lastGift = otherRecords.isEmpty ? null : otherRecords.first;
 
     return Scaffold(
       body: SafeArea(
@@ -646,12 +796,44 @@ class _EditScreenState extends State<EditScreen> {
                       controller: _name,
                       enabled: !_busy,
                       textInputAction: TextInputAction.next,
+                      onChanged: (_) => setState(() {}),
                       style: const TextStyle(
                         fontSize: 21,
                         fontWeight: FontWeight.w700,
                       ),
                       decoration: const InputDecoration(hintText: '例如：张三'),
                     ),
+                    if (lastGift != null)
+                      Container(
+                        margin: const EdgeInsets.only(top: 8),
+                        padding: const EdgeInsets.fromLTRB(12, 10, 12, 10),
+                        decoration: BoxDecoration(
+                          color: AppColors.amberSoft,
+                          borderRadius: BorderRadius.circular(12),
+                        ),
+                        child: Row(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: <Widget>[
+                            const Icon(
+                              Icons.history_rounded,
+                              size: 19,
+                              color: AppColors.amber,
+                            ),
+                            const SizedBox(width: 7),
+                            Expanded(
+                              child: Text(
+                                '${lastGift.name} 上次往来：${lastGift.event.isEmpty ? '未填事由' : lastGift.event} ${lastGift.eventDate.isEmpty ? '' : '（${lastGift.eventDate}）'} · 他给我们 ${fmtYuan(lastGift.moneyIn)}，我们给过 ${fmtYuan(lastGift.moneyBack)}',
+                                style: const TextStyle(
+                                  fontSize: 14.5,
+                                  fontWeight: FontWeight.w700,
+                                  color: AppColors.amber,
+                                  height: 1.4,
+                                ),
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
 
                     const FieldLabel('关系', optional: true),
                     TextField(
@@ -715,7 +897,24 @@ class _EditScreenState extends State<EditScreen> {
                             keyboardType: const TextInputType.numberWithOptions(
                               decimal: true,
                             ),
-                            onChanged: (_) => setState(() {}),
+                            onChanged: (v) {
+                              final parsed = parseYuanToCents(v);
+                              final changed = parsed != _lastSpokenIn;
+                              setState(() {
+                                if (changed && parsed != null && parsed > 0) {
+                                  _lastSpokenIn = parsed;
+                                }
+                              });
+                              if (changed && parsed != null && parsed > 0) {
+                                _speakAmount(parsed);
+                              }
+                            },
+                            onEditingComplete: () {
+                              final parsed = parseYuanToCents(_moneyIn.text);
+                              if (parsed != null && parsed > 0)
+                                _speakAmount(parsed);
+                              FocusScope.of(context).nextFocus();
+                            },
                             style: const TextStyle(
                               fontSize: 24,
                               fontWeight: FontWeight.w800,
@@ -726,21 +925,8 @@ class _EditScreenState extends State<EditScreen> {
                               prefixText: '¥ ',
                             ),
                           ),
-                          Padding(
-                            padding: const EdgeInsets.only(top: 4, left: 2),
-                            child: Text(
-                              (inCents ?? 0) > 0
-                                  ? '大写：${fmtYuanUpper(inCents!)}'
-                                  : '大写：—',
-                              style: TextStyle(
-                                fontSize: 16,
-                                fontWeight: FontWeight.w800,
-                                color: (inCents ?? 0) > 0
-                                    ? AppColors.redDark
-                                    : AppColors.inkMuted,
-                              ),
-                            ),
-                          ),
+                          _upperRow(inCents ?? 0, true),
+                          _amountChips(_moneyIn, true),
                           const FieldLabel('我给他（我方送出的钱）', optional: true),
                           TextField(
                             controller: _moneyBack,
@@ -748,7 +934,24 @@ class _EditScreenState extends State<EditScreen> {
                             keyboardType: const TextInputType.numberWithOptions(
                               decimal: true,
                             ),
-                            onChanged: (_) => setState(() {}),
+                            onChanged: (v) {
+                              final parsed = parseYuanToCents(v);
+                              final changed = parsed != _lastSpokenBack;
+                              setState(() {
+                                if (changed && parsed != null && parsed > 0) {
+                                  _lastSpokenBack = parsed;
+                                }
+                              });
+                              if (changed && parsed != null && parsed > 0) {
+                                _speakAmount(parsed);
+                              }
+                            },
+                            onEditingComplete: () {
+                              final parsed = parseYuanToCents(_moneyBack.text);
+                              if (parsed != null && parsed > 0)
+                                _speakAmount(parsed);
+                              FocusScope.of(context).nextFocus();
+                            },
                             style: const TextStyle(
                               fontSize: 24,
                               fontWeight: FontWeight.w800,
@@ -759,21 +962,8 @@ class _EditScreenState extends State<EditScreen> {
                               prefixText: '¥ ',
                             ),
                           ),
-                          Padding(
-                            padding: const EdgeInsets.only(top: 4, left: 2),
-                            child: Text(
-                              (backCents ?? 0) > 0
-                                  ? '大写：${fmtYuanUpper(backCents!)}'
-                                  : '大写：—',
-                              style: TextStyle(
-                                fontSize: 16,
-                                fontWeight: FontWeight.w800,
-                                color: (backCents ?? 0) > 0
-                                    ? AppColors.greenDark
-                                    : AppColors.inkMuted,
-                              ),
-                            ),
-                          ),
+                          _upperRow(backCents ?? 0, false),
+                          _amountChips(_moneyBack, false),
                           const FieldLabel('回礼日期', optional: true),
                           _DateField(
                             controller: _backDate,
@@ -816,6 +1006,200 @@ class _EditScreenState extends State<EditScreen> {
                         hintText: '例如：到场吃酒，随礼 800',
                       ),
                     ),
+
+                    const FieldLabel('回礼提醒日期', optional: true),
+                    _DateField(
+                      controller: _remindDate,
+                      enabled: !_busy,
+                      hint: '例如 2027-01-10，到日子手机提醒回礼',
+                      onPick: () => _pickDate(_remindDate),
+                    ),
+                    if (_remindDate.text.trim().isNotEmpty)
+                      Align(
+                        alignment: Alignment.centerRight,
+                        child: TextButton(
+                          onPressed: _busy
+                              ? null
+                              : () => setState(() => _remindDate.text = ''),
+                          child: const Text(
+                            '不提醒了',
+                            style: TextStyle(
+                              fontSize: 15,
+                              color: AppColors.inkSub,
+                              fontWeight: FontWeight.w700,
+                            ),
+                          ),
+                        ),
+                      ),
+
+                    const FieldLabel('凭证照片', optional: true),
+                    AppCard(
+                      padding: const EdgeInsets.fromLTRB(14, 13, 14, 13),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: <Widget>[
+                          const Text(
+                            '可拍礼单、红包背面或转账记录，照片会压缩后跟着记录保存，方便以后核对。',
+                            style: TextStyle(
+                              fontSize: 13.5,
+                              color: AppColors.inkSub,
+                              fontWeight: FontWeight.w600,
+                              height: 1.4,
+                            ),
+                          ),
+                          if (_photo.isNotEmpty) ...<Widget>[
+                            const SizedBox(height: 10),
+                            ClipRRect(
+                              borderRadius: BorderRadius.circular(12),
+                              child: Image.memory(
+                                base64Decode(_photo),
+                                height: 170,
+                                fit: BoxFit.contain,
+                                errorBuilder: (_, __, ___) => const Padding(
+                                  padding: EdgeInsets.all(12),
+                                  child: Text(
+                                    '照片数据损坏，请重新选择',
+                                    style: TextStyle(color: AppColors.red),
+                                  ),
+                                ),
+                              ),
+                            ),
+                          ],
+                          const SizedBox(height: 10),
+                          Row(
+                            children: <Widget>[
+                              Expanded(
+                                child: OutlinedButton.icon(
+                                  onPressed: _photoBusy || _busy
+                                      ? null
+                                      : () => _pickPhoto('camera'),
+                                  icon: _photoBusy
+                                      ? const SizedBox(
+                                          width: 16,
+                                          height: 16,
+                                          child: CircularProgressIndicator(
+                                            strokeWidth: 2,
+                                          ),
+                                        )
+                                      : const Icon(
+                                          Icons.camera_alt_outlined,
+                                          size: 20,
+                                        ),
+                                  label: const Text(
+                                    '拍凭证',
+                                    style: TextStyle(
+                                      fontSize: 15.5,
+                                      fontWeight: FontWeight.w800,
+                                    ),
+                                  ),
+                                  style: OutlinedButton.styleFrom(
+                                    foregroundColor: AppColors.ink,
+                                    side: const BorderSide(
+                                      color: AppColors.border,
+                                    ),
+                                    minimumSize: const Size(0, 46),
+                                  ),
+                                ),
+                              ),
+                              const SizedBox(width: 8),
+                              Expanded(
+                                child: OutlinedButton.icon(
+                                  onPressed: _photoBusy || _busy
+                                      ? null
+                                      : () => _pickPhoto('gallery'),
+                                  icon: const Icon(
+                                    Icons.photo_library_outlined,
+                                    size: 19,
+                                  ),
+                                  label: const Text(
+                                    '相册选',
+                                    style: TextStyle(
+                                      fontSize: 15.5,
+                                      fontWeight: FontWeight.w800,
+                                    ),
+                                  ),
+                                  style: OutlinedButton.styleFrom(
+                                    foregroundColor: AppColors.ink,
+                                    side: const BorderSide(
+                                      color: AppColors.border,
+                                    ),
+                                    minimumSize: const Size(0, 46),
+                                  ),
+                                ),
+                              ),
+                            ],
+                          ),
+                          if (_photo.isNotEmpty)
+                            Align(
+                              alignment: Alignment.centerRight,
+                              child: TextButton.icon(
+                                onPressed: _busy
+                                    ? null
+                                    : () => setState(() => _photo = ''),
+                                icon: const Icon(
+                                  Icons.delete_outline,
+                                  size: 18,
+                                  color: AppColors.red,
+                                ),
+                                label: const Text(
+                                  '删除这张凭证',
+                                  style: TextStyle(
+                                    color: AppColors.red,
+                                    fontWeight: FontWeight.w700,
+                                  ),
+                                ),
+                              ),
+                            ),
+                        ],
+                      ),
+                    ),
+
+                    if (!_isNew &&
+                        app.role == AppRole.admin &&
+                        (widget.record?.history.isNotEmpty ??
+                            false)) ...<Widget>[
+                      const FieldLabel('修改历史（谁在什么时候改了什么）'),
+                      AppCard(
+                        padding: const EdgeInsets.fromLTRB(14, 10, 14, 10),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                          children: (widget.record!.history.reversed.toList())
+                              .take(20)
+                              .map(
+                                (h) => Padding(
+                                  padding: const EdgeInsets.symmetric(
+                                    vertical: 7,
+                                  ),
+                                  child: Column(
+                                    crossAxisAlignment:
+                                        CrossAxisAlignment.start,
+                                    children: <Widget>[
+                                      Text(
+                                        '${h.time.replaceAll('T', ' ').split('.').first} · ${h.user} · ${h.action}',
+                                        style: const TextStyle(
+                                          fontSize: 13.5,
+                                          fontWeight: FontWeight.w800,
+                                          color: AppColors.inkSub,
+                                        ),
+                                      ),
+                                      const SizedBox(height: 2),
+                                      Text(
+                                        h.detail,
+                                        style: const TextStyle(
+                                          fontSize: 14.5,
+                                          fontWeight: FontWeight.w600,
+                                          color: AppColors.ink,
+                                          height: 1.35,
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                ),
+                              )
+                              .toList(),
+                        ),
+                      ),
+                    ],
 
                     if (_error != null)
                       Container(

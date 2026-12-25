@@ -57,9 +57,7 @@ class _DueListScreenState extends State<DueListScreen> {
     final query = _query.trim();
     final paging = app.listPaging;
     final pageSize = app.listPageSize;
-    final pageCount = paging
-        ? math.max(1, (list.length / pageSize).ceil())
-        : 1;
+    final pageCount = paging ? math.max(1, (list.length / pageSize).ceil()) : 1;
     if (_page > pageCount) _page = pageCount;
     if (_page < 1) _page = 1;
     final page = _page;
@@ -337,6 +335,89 @@ class _DueCard extends StatelessWidget {
                             height: 1.4,
                           ),
                         ),
+                        if (record.remindDate.isNotEmpty ||
+                            record.photo.isNotEmpty) ...<Widget>[
+                          const SizedBox(height: 6),
+                          Wrap(
+                            spacing: 8,
+                            runSpacing: 4,
+                            children: <Widget>[
+                              if (record.remindDate.isNotEmpty)
+                                Container(
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: 8,
+                                    vertical: 3,
+                                  ),
+                                  decoration: BoxDecoration(
+                                    color:
+                                        record.remindDate.compareTo(
+                                              todayYmd(),
+                                            ) <=
+                                            0
+                                        ? AppColors.redSoft
+                                        : AppColors.amberSoft,
+                                    borderRadius: BorderRadius.circular(999),
+                                  ),
+                                  child: Row(
+                                    mainAxisSize: MainAxisSize.min,
+                                    children: <Widget>[
+                                      Icon(
+                                        Icons.alarm_rounded,
+                                        size: 14,
+                                        color:
+                                            record.remindDate.compareTo(
+                                                  todayYmd(),
+                                                ) <=
+                                                0
+                                            ? AppColors.red
+                                            : AppColors.amber,
+                                      ),
+                                      const SizedBox(width: 3),
+                                      Text(
+                                        record.remindDate.compareTo(
+                                                  todayYmd(),
+                                                ) <=
+                                                0
+                                            ? '今天该回礼（${record.remindDate}）'
+                                            : '提醒：${record.remindDate}',
+                                        style: TextStyle(
+                                          fontSize: 13,
+                                          fontWeight: FontWeight.w800,
+                                          color:
+                                              record.remindDate.compareTo(
+                                                    todayYmd(),
+                                                  ) <=
+                                                  0
+                                              ? AppColors.red
+                                              : AppColors.amber,
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                ),
+                              if (record.photo.isNotEmpty)
+                                const Row(
+                                  mainAxisSize: MainAxisSize.min,
+                                  children: <Widget>[
+                                    Icon(
+                                      Icons.photo_outlined,
+                                      size: 14,
+                                      color: AppColors.inkMuted,
+                                    ),
+                                    SizedBox(width: 3),
+                                    Text(
+                                      '有凭证',
+                                      style: TextStyle(
+                                        fontSize: 13,
+                                        color: AppColors.inkMuted,
+                                        fontWeight: FontWeight.w700,
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                            ],
+                          ),
+                        ],
                       ],
                     ),
                   ),
@@ -506,6 +587,11 @@ class _ReturnGiftScreenState extends State<_ReturnGiftScreen> {
     final r = widget.record;
     final cents = parseYuanToCents(_amount.text);
     final previewBalance = r.moneyIn - (r.moneyBack + (cents ?? 0));
+    final previousList = app
+        .recordsForPerson(r.name.trim())
+        .where((e) => e.id != r.id && e.moneyIn > 0)
+        .toList();
+    final prev = previousList.isEmpty ? null : previousList.first;
 
     return Scaffold(
       body: SafeArea(
@@ -586,6 +672,56 @@ class _ReturnGiftScreenState extends State<_ReturnGiftScreen> {
                         ],
                       ),
                     ),
+                    if (prev != null) ...<Widget>[
+                      const SizedBox(height: 10),
+                      Container(
+                        padding: const EdgeInsets.fromLTRB(13, 11, 10, 8),
+                        decoration: BoxDecoration(
+                          color: AppColors.amberSoft,
+                          borderRadius: BorderRadius.circular(14),
+                        ),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                          children: <Widget>[
+                            Text(
+                              '他上次给我们 ${fmtYuan(prev.moneyIn)}（${prev.event.isEmpty ? '往来' : prev.event}${prev.eventDate.isEmpty ? '' : ' · ${prev.eventDate}'}）',
+                              style: const TextStyle(
+                                fontSize: 15,
+                                fontWeight: FontWeight.w800,
+                                color: AppColors.amber,
+                                height: 1.4,
+                              ),
+                            ),
+                            Align(
+                              alignment: Alignment.centerRight,
+                              child: TextButton.icon(
+                                onPressed: _busy
+                                    ? null
+                                    : () => setState(() {
+                                        _amount.text = centsToPlain(
+                                          prev.moneyIn,
+                                        );
+                                      }),
+                                icon: const Icon(
+                                  Icons.replay_rounded,
+                                  size: 18,
+                                ),
+                                label: Text(
+                                  '按上次金额 ${fmtYuan(prev.moneyIn)} 回礼',
+                                  style: const TextStyle(
+                                    fontSize: 14.5,
+                                    fontWeight: FontWeight.w800,
+                                  ),
+                                ),
+                                style: TextButton.styleFrom(
+                                  foregroundColor: AppColors.red,
+                                ),
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ],
                     const FieldLabel('本次回礼金额（元，必填）'),
                     TextField(
                       controller: _amount,

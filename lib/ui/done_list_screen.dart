@@ -56,9 +56,7 @@ class _DoneListScreenState extends State<DoneListScreen> {
     final query = _query.trim();
     final paging = app.listPaging;
     final pageSize = app.listPageSize;
-    final pageCount = paging
-        ? math.max(1, (list.length / pageSize).ceil())
-        : 1;
+    final pageCount = paging ? math.max(1, (list.length / pageSize).ceil()) : 1;
     if (_page > pageCount) _page = pageCount;
     if (_page < 1) _page = 1;
     final page = _page;

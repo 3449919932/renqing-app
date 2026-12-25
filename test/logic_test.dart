@@ -3,9 +3,12 @@ import 'dart:convert';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
+import 'package:renqing_app/core/bulk_import.dart';
 import 'package:renqing_app/core/crypto.dart';
+import 'package:renqing_app/core/export_service.dart';
 import 'package:renqing_app/core/format.dart';
 import 'package:renqing_app/core/ocr_parser.dart';
+import 'package:renqing_app/core/update_service.dart';
 import 'package:renqing_app/data/models.dart';
 import 'package:renqing_app/domain/ledger.dart';
 import 'package:renqing_app/sync/gitee_client.dart';
@@ -654,6 +657,147 @@ void main() {
       final back = AppConfig.fromJson(cfg.toJson());
       expect(back.listPaging, isFalse);
       expect(back.pageSize, 50);
+    });
+  });
+
+  group('v1.1.0 新功能：提醒/凭证/历史/批量导入/导出/更新', () {
+    RecordModel base({String id = '1', String name = '张三'}) => RecordModel(
+      id: id,
+      name: name,
+      event: '结婚',
+      eventDate: '2026-01-01',
+      moneyIn: 80000,
+      moneyBack: 0,
+      backDate: '',
+      remark: '',
+      createTime: '2026-01-01T10:00:00',
+      updateTime: '2026-01-01T10:00:00',
+    );
+
+    test('提醒日期、凭证、历史、自定义更新源 JSON 往返与旧版兼容', () {
+      final r = base().copyWith(
+        remindDate: '2027-01-10',
+        photo: 'YWJj',
+        history: <RecordChange>[
+          RecordChange(
+            time: '2026-01-02T10:00:00',
+            user: '管理员',
+            action: '修改',
+            detail: '金额从“¥800.00”改为“¥900.00”',
+          ),
+        ],
+      );
+      final back = RecordModel.fromJson(r.toJson());
+      expect(back.remindDate, '2027-01-10');
+      expect(back.photo, 'YWJj');
+      expect(back.history.single.detail, contains('900'));
+      final old = RecordModel.fromJson(<String, dynamic>{
+        'id': 'x',
+        'name': '旧记录',
+        'moneyIn': 100,
+      });
+      expect(old.remindDate, '');
+      expect(old.photo, '');
+      expect(old.history, isEmpty);
+      final cfg = AppConfig.fromJson(<String, dynamic>{
+        'role': 'admin',
+        'nickname': '我',
+        'owner': 'o',
+        'repo': 'r',
+        'updateUrl': 'https://example.com/latest.json',
+      });
+      expect(cfg.updateUrl, 'https://example.com/latest.json');
+    });
+
+    test('批量导入：带表头 CSV、无表头格式、错误行', () {
+      final rows = parseBulkImport(
+        '姓名,事由,他给我,我给他,日期,备注\n'
+        '张三,结婚,800,0,2025/10/1,随礼\n'
+        '李四,满月,200,100,2025年11月3日,补记\n'
+        '王五,乔迁,abc,0,2025-12-01,错金额\n'
+        ',,100,0,2025-12-01,缺姓名\n',
+      );
+      expect(rows.length, 4);
+      expect(rows.where((e) => e.record != null).length, 2);
+      final a = rows[0].record!;
+      expect(a.name, '张三');
+      expect(a.event, '结婚');
+      expect(a.moneyIn, 80000);
+      expect(a.moneyBack, 0);
+      expect(a.eventDate, '2025-10-01');
+      expect(a.remark, '随礼');
+      final b = rows[1].record!;
+      expect(b.moneyIn, 20000);
+      expect(b.moneyBack, 10000);
+      expect(b.eventDate, '2025-11-03');
+      expect(rows[2].error, isNotNull);
+      expect(rows[3].error, isNotNull);
+      final c = parseBulkImport('赵六,寿宴,1000,2026-01-02').single.record!;
+      expect(c.eventDate, '2026-01-02');
+      expect(c.event, '寿宴');
+      expect(c.moneyIn, 100000);
+      expect(c.remark, '');
+    });
+
+    test('无表头简单格式：姓名,金额 默认记为接收', () {
+      final rows = parseBulkImport('张三,500\n李四，200\n');
+      expect(rows.length, 2);
+      expect(rows[0].record!.moneyIn, 50000);
+      expect(rows[0].record!.event, '接收');
+      expect(rows[1].record!.name, '李四');
+      expect(rows[1].record!.moneyIn, 20000);
+    });
+
+    test('按人汇总与修改历史描述', () {
+      final list = <RecordModel>[
+        base(id: '1', name: '张三'),
+        base(id: '2', name: '张三').copyWith(moneyIn: 20000, event: '满月'),
+        base(id: '3', name: ' 李四 ').copyWith(moneyIn: 50000, moneyBack: 60000),
+        base(id: '4', name: '张三').copyWith(isDeleted: true),
+      ];
+      final people = computePeople(list);
+      expect(people.length, 2);
+      final zhang = people.firstWhere((e) => e.name == '张三');
+      expect(zhang.totalIn, 100000);
+      expect(zhang.count, 2);
+      expect(zhang.balance, 100000);
+      final old = base();
+      final draft = old.copyWith(
+        moneyIn: 90000,
+        remindDate: '2027-01-10',
+        photo: 'YWJj',
+      );
+      final desc = describeRecordEdit(old, draft);
+      expect(desc, contains('金额'.isEmpty ? '' : '他给我'));
+      expect(desc, contains('¥900.00'));
+      expect(desc, contains('提醒日期'));
+      expect(desc, contains('凭证'));
+    });
+
+    test('导出 CSV 带 BOM、正确转义，汇总文字含待回礼', () {
+      final list = <RecordModel>[
+        base().copyWith(name: '张,三', remark: '说"好"的'),
+        base(
+          id: '2',
+          name: '李四',
+        ).copyWith(moneyIn: 50000, moneyBack: 50000, backDate: '2026-02-01'),
+      ];
+      final csv = buildRecordsCsv(list);
+      expect(csv.startsWith('\uFEFF'), isTrue);
+      expect(csv, contains('"张,三"'));
+      expect(csv, contains('"说""好""的"'));
+      // 李四是已回礼，不应出现在待回礼明细里
+      final text = buildSummaryText(list);
+      expect(text, contains('待回礼：¥800.00'));
+      expect(text, contains('· 张,三'));
+      expect(text, isNot(contains('· 李四')));
+    });
+
+    test('版本比较', () {
+      expect(compareVersions('1.1.0', '1.0.6'), greaterThan(0));
+      expect(compareVersions('v1.1.0', '1.1.0'), 0);
+      expect(compareVersions('1.0.10', '1.0.9'), greaterThan(0));
+      expect(compareVersions('1.0.9', '1.1.0'), lessThan(0));
     });
   });
 }
