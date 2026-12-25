@@ -2,6 +2,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../app_state.dart';
 import '../core/crypto.dart';
+import '../core/native_bridge.dart';
 import '../data/models.dart';
 import 'theme.dart';
 import 'widgets.dart';
@@ -143,6 +144,17 @@ class _SettingsScreenState extends State<SettingsScreen> {
     }
   }
 
+  Future<void> _exitApp() async {
+    final ok = await showConfirmDialog(
+      context,
+      title: '退出人情簿？',
+      message: '只是关闭软件，不会删除任何账目；下次打开直接进入首页。',
+      confirmText: '退出',
+    );
+    if (ok != true || !mounted) return;
+    await NativeBridge.exitApp();
+  }
+
   Future<void> _reset() async {
     final app = AppScope.of(context);
     final ok = await showConfirmDialog(
@@ -195,7 +207,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                         _InfoRow(label: '仓库', value: cfg?.repoFull ?? ''),
                         _InfoRow(label: '正式分支', value: branch),
                         _InfoRow(label: '同步密钥指纹', value: fp),
-                        _InfoRow(label: '软件版本', value: '1.0.3', last: true),
+                        _InfoRow(label: '软件版本', value: '1.0.4', last: true),
                       ],
                     ),
                   ),
@@ -299,6 +311,12 @@ class _SettingsScreenState extends State<SettingsScreen> {
                     ),
                     child: Column(
                       children: <Widget>[
+                        _Tile(
+                          icon: Icons.exit_to_app_rounded,
+                          title: '退出人情簿',
+                          subtitle: '关闭软件，不删除任何账目',
+                          onTap: _exitApp,
+                        ),
                         _Tile(
                           icon: Icons.restart_alt,
                           title: '重置本机配置',

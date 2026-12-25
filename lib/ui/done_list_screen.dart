@@ -123,12 +123,20 @@ class _DoneCard extends StatelessWidget {
 
   const _DoneCard({required this.record, this.onTap});
 
-  Future<void> _speak() async {
+  Future<void> _speak(BuildContext context) async {
     try {
       await NativeBridge.speak(
         speakDoneText(record.name, record.moneyIn, record.moneyBack),
       );
-    } catch (_) {}
+    } catch (e) {
+      if (context.mounted) {
+        showAppSnack(
+          context,
+          '朗读失败：${NativeBridge.friendlyError(e)}',
+          error: true,
+        );
+      }
+    }
   }
 
   @override
@@ -152,7 +160,7 @@ class _DoneCard extends StatelessWidget {
               PersonAvatar(
                 name: record.name.trim().isEmpty ? event : record.name,
                 size: 52,
-                onTap: _speak,
+                onTap: () => _speak(context),
               ),
               const SizedBox(width: 12),
               Expanded(

@@ -138,10 +138,18 @@ class _DueCard extends StatelessWidget {
 
   const _DueCard({required this.record, this.onTap, this.onReturn});
 
-  Future<void> _speak() async {
+  Future<void> _speak(BuildContext context) async {
     try {
       await NativeBridge.speak(speakDueText(record.name, record.balance));
-    } catch (_) {}
+    } catch (e) {
+      if (context.mounted) {
+        showAppSnack(
+          context,
+          '朗读失败：${NativeBridge.friendlyError(e)}',
+          error: true,
+        );
+      }
+    }
   }
 
   @override

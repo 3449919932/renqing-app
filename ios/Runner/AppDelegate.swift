@@ -38,6 +38,11 @@ import Vision
       case "recognizeText":
         let source = (args?["source"] as? String) ?? "camera"
         self.pickAndRecognize(source: source, result: result)
+      case "exitApp":
+        result(nil)
+        DispatchQueue.main.async {
+          exit(0)
+        }
       default:
         result(FlutterMethodNotImplemented)
       }

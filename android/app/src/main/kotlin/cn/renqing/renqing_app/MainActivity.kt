@@ -5,6 +5,8 @@ import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.net.Uri
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
 import android.provider.MediaStore
 import android.speech.tts.TextToSpeech
 import androidx.core.content.FileProvider
@@ -19,8 +21,10 @@ import java.util.Locale
 
 class MainActivity : FlutterActivity() {
     private var tts: TextToSpeech? = null
+    private var ttsInitDone = false
     private var ttsReady = false
-    private var pendingSpeak: String? = null
+    private var ttsInitError: String? = null
+    private val pendingSpeaks = mutableListOf<Pair<String, MethodChannel.Result>>()
 
     private var pendingOcrResult: MethodChannel.Result? = null
     private var cameraFile: File? = null
@@ -29,13 +33,71 @@ class MainActivity : FlutterActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        tts = TextToSpeech(this) { status ->
-            if (status == TextToSpeech.SUCCESS) {
-                tts?.language = Locale.SIMPLIFIED_CHINESE
-                ttsReady = true
-                pendingSpeak?.let { speakNow(it) }
-                pendingSpeak = null
+        initTts()
+    }
+
+    private fun initTts() {
+        try {
+            tts?.stop()
+            tts?.shutdown()
+        } catch (_: Exception) {
+        }
+        ttsInitDone = false
+        ttsReady = false
+        ttsInitError = null
+        tts = TextToSpeech(this) { status -> handleTtsInit(status) }
+        // 某些机型初始化回调很慢或永不回调：最多等 3 秒，先把失败反馈给界面
+        Handler(Looper.getMainLooper()).postDelayed({
+            if (!ttsInitDone && pendingSpeaks.isNotEmpty()) {
+                val list = pendingSpeaks.toList()
+                pendingSpeaks.clear()
+                val msg = "手机文字转语音没有响应，请检查系统设置的“文字转语音设置”"
+                list.forEach { it.second.error("TTS_INIT_TIMEOUT", msg, null) }
             }
+        }, 3000)
+    }
+
+    private fun handleTtsInit(status: Int) {
+        if (ttsInitDone) return
+        ttsInitDone = true
+        val pending = pendingSpeaks.toList()
+        pendingSpeaks.clear()
+        if (status != TextToSpeech.SUCCESS) {
+            ttsInitError = "手机文字转语音初始化失败，请在系统设置检查“首选引擎”是否启用"
+            pending.forEach { it.second.error("TTS_INIT_FAIL", ttsInitError, null) }
+            return
+        }
+        val engine = tts
+        if (engine == null) {
+            ttsInitError = "手机文字转语音不可用"
+            pending.forEach { it.second.error("TTS_INIT_FAIL", ttsInitError, null) }
+            return
+        }
+        var lang = try {
+            engine.setLanguage(Locale.SIMPLIFIED_CHINESE)
+        } catch (e: Exception) {
+            TextToSpeech.LANG_NOT_SUPPORTED
+        }
+        if (lang == TextToSpeech.LANG_MISSING_DATA || lang == TextToSpeech.LANG_NOT_SUPPORTED) {
+            // 退一步用系统语言（ColorOS 的讯飞引擎通常按系统语言提供中文语音）
+            lang = try {
+                engine.setLanguage(Locale.getDefault())
+            } catch (e: Exception) {
+                TextToSpeech.LANG_NOT_SUPPORTED
+            }
+        }
+        if (lang == TextToSpeech.LANG_MISSING_DATA || lang == TextToSpeech.LANG_NOT_SUPPORTED) {
+            ttsInitError = "手机文字转语音不支持中文，请在系统设置里启用中文语音"
+            pending.forEach { it.second.error("TTS_LANG_FAIL", ttsInitError, null) }
+            return
+        }
+        ttsReady = true
+        ttsInitError = null
+        engine.setSpeechRate(0.9f)
+        if (pending.isNotEmpty()) {
+            pending.dropLast(1).forEach { it.second.success(null) }
+            val last = pending.last()
+            speakNow(last.first, last.second)
         }
     }
 
@@ -45,25 +107,57 @@ class MainActivity : FlutterActivity() {
             when (call.method) {
                 "speak" -> {
                     val text = call.argument<String>("text") ?: ""
-                    if (text.isNotBlank()) speak(text)
-                    result.success(null)
+                    if (text.isBlank()) result.success(null) else speak(text, result)
                 }
                 "recognizeText" -> {
                     val source = call.argument<String>("source") ?: "camera"
                     startRecognize(source, result)
+                }
+                "exitApp" -> {
+                    result.success(null)
+                    finishAndRemoveTask()
                 }
                 else -> result.notImplemented()
             }
         }
     }
 
-    private fun speak(text: String) {
-        if (ttsReady) speakNow(text) else pendingSpeak = text
+    private fun speak(text: String, result: MethodChannel.Result) {
+        if (!ttsInitDone) {
+            pendingSpeaks.add(text to result)
+            if (pendingSpeaks.size > 1) {
+                val old = pendingSpeaks.removeAt(0)
+                old.second.success(null)
+            }
+            return
+        }
+        val err = ttsInitError
+        if (err != null || !ttsReady) {
+            // 之前初始化失败（例如当时引擎没启用）：先登记本次请求，再重试初始化一次
+            pendingSpeaks.add(text to result)
+            initTts()
+            return
+        }
+        speakNow(text, result)
     }
 
-    private fun speakNow(text: String) {
-        tts?.setSpeechRate(0.9f)
-        tts?.speak(text, TextToSpeech.QUEUE_FLUSH, null, "renqing_${System.currentTimeMillis()}")
+    private fun speakNow(text: String, result: MethodChannel.Result) {
+        val engine = tts
+        if (engine == null) {
+            result.error("TTS_INIT_FAIL", "手机文字转语音不可用", null)
+            return
+        }
+        engine.setSpeechRate(0.9f)
+        val code = try {
+            engine.speak(text, TextToSpeech.QUEUE_FLUSH, null, "renqing_${System.currentTimeMillis()}")
+        } catch (e: Exception) {
+            TextToSpeech.ERROR
+        }
+        if (code == TextToSpeech.SUCCESS) {
+            result.success(null)
+        } else {
+            result.error("TTS_SPEAK_FAIL", "朗读失败，请检查手机文字转语音设置或媒体音量", null)
+        }
     }
 
     private fun startRecognize(source: String, result: MethodChannel.Result) {
@@ -158,8 +252,10 @@ class MainActivity : FlutterActivity() {
     }
 
     override fun onDestroy() {
+        pendingSpeaks.clear()
         tts?.stop()
         tts?.shutdown()
+        tts = null
         super.onDestroy()
     }
 }

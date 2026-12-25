@@ -1,3 +1,5 @@
+import 'package:flutter/foundation.dart'
+    show TargetPlatform, defaultTargetPlatform;
 import 'package:flutter/services.dart';
 
 /// 与 iOS/Android 原生能力通信：系统语音朗读、拍照/相册文字识别。
@@ -14,6 +16,28 @@ class NativeBridge {
       throw Exception(e.message ?? '朗读失败');
     } on MissingPluginException {
       throw Exception('当前设备不支持朗读');
+    }
+  }
+
+  /// 把异常整理成适合直接显示给用户的一句话。
+  static String friendlyError(Object e) {
+    var s = e.toString();
+    if (s.startsWith('Exception: ')) s = s.substring('Exception: '.length);
+    if (s.startsWith('PlatformException(')) {
+      final m = RegExp(r'message: ([^,)]+)').firstMatch(s);
+      if (m != null) return m.group(1)!.trim();
+    }
+    return s;
+  }
+
+  /// 退出软件：安卓正常关闭任务；iOS 直接退出（巨魔安装，非 App Store）。
+  static Future<void> exitApp() async {
+    try {
+      await _channel.invokeMethod<void>('exitApp');
+    } on MissingPluginException {
+      if (defaultTargetPlatform == TargetPlatform.android) {
+        await SystemNavigator.pop();
+      }
     }
   }
 
