@@ -10,6 +10,8 @@ permissions:
 
 env:
   FLUTTER_VERSION: 3.50.4
+  ANDROID_APK_URL: "https://aka.doubaocdn.com/s/WR2uymMODD"
+  ANDROID_APK_SHA256: "d502b9ebd4f08297c0a1bf2040e13e01904af66b05175793fe2b1ec2a311b84a"
 
 jobs:
   build-ios:
@@ -59,13 +61,21 @@ jobs:
           ls -lh build/renqing-ios-unsigned.ipa
           shasum -a 256 build/renqing-ios-unsigned.ipa | tee build/renqing-ios-unsigned.ipa.sha256
 
+      - name: Download Android APK
+        run: |
+          set -euo pipefail
+          curl -fL --retry 3 --retry-delay 3 -o build/renqing-android.apk "$ANDROID_APK_URL"
+          echo "$ANDROID_APK_SHA256  build/renqing-android.apk" | shasum -a 256 -c -
+          ls -lh build/renqing-android.apk
+
       - name: Upload artifact
         uses: actions/upload-artifact@v4
         with:
-          name: renqing-ios-ipa
+          name: renqing-installers
           path: |
             build/renqing-ios-unsigned.ipa
             build/renqing-ios-unsigned.ipa.sha256
+            build/renqing-android.apk
           if-no-files-found: error
 
       - name: Create GitHub Release
@@ -73,16 +83,19 @@ jobs:
         with:
           tag_name: build-${{ github.run_number }}
           target_commitish: ${{ github.sha }}
-          name: 人情簿 iOS 构建 #${{ github.run_number }}
+          name: 人情簿构建 #${{ github.run_number }}（iOS + 安卓）
           body: |
-            自动构建的 iOS 安装包（Ad-hoc 签名，适合 TrollStore / 巨魔商店安装）。
+            本次同一版本同时提供 iOS 与安卓安装包：
 
-            - 适用系统：iOS 14.0–16.6.1、16.7 RC、17.0（A12+ 机型）
-            - 本次提交：${{ github.sha }}
-            - 用法：下载 `renqing-ios-unsigned.ipa`，用 TrollStore 打开安装
+            - `renqing-ios-unsigned.ipa`：iOS 包（Ad-hoc 签名，适合 TrollStore / 巨魔商店安装；iOS 14.0–16.6.1、16.7 RC、17.0，A12+ 机型）
+            - `renqing-android.apk`：安卓包（手机直接安装；包名 cn.renqing.renqing_app）
+            - 本次源码提交：${{ github.sha }}
+            - iOS 用法：下载 ipa，用 TrollStore 打开安装
+            - 安卓用法：下载 apk，在手机上允许安装未知应用后点开安装
           generate_release_notes: false
           files: |
             build/renqing-ios-unsigned.ipa
             build/renqing-ios-unsigned.ipa.sha256
+            build/renqing-android.apk
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
