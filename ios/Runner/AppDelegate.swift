@@ -102,7 +102,7 @@ import Vision
         }
         AVAudioSession.sharedInstance().requestRecordPermission { granted in
           DispatchQueue.main.async {
-            guard let self = self, self.voiceResult != nil else { return }
+            guard self.voiceResult != nil else { return }
             guard granted else {
               self.finishVoice(nil, error: "没有麦克风权限，请到系统设置允许人情簿使用麦克风")
               return
