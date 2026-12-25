@@ -1,0 +1,365 @@
+import 'package:material_ui/material_ui.dart';
+
+import '../app_state.dart';
+import '../core/crypto.dart';
+import '../data/models.dart';
+import 'theme.dart';
+import 'widgets.dart';
+
+class SettingsScreen extends StatefulWidget {
+  const SettingsScreen({super.key});
+
+  @override
+  State<SettingsScreen> createState() => _SettingsScreenState();
+}
+
+class _SettingsScreenState extends State<SettingsScreen> {
+  Future<void> _refresh() async {
+    final app = AppScope.of(context);
+    if (app.syncing) return;
+    final ok = await app.refresh();
+    if (!mounted) return;
+    if (ok) {
+      showAppSnack(context, '同步完成');
+    } else {
+      showAppSnack(context, app.lastSyncError ?? '同步失败', error: true);
+    }
+  }
+
+  Future<void> _changePassword(AppState app, String kind, String title) async {
+    final oldC = TextEditingController();
+    final newC = TextEditingController();
+    final confirmC = TextEditingController();
+    String? err;
+    var busy = false;
+    final done = await showDialog<bool>(
+      context: context,
+      barrierDismissible: false,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setD) {
+          Future<void> submit() async {
+            if (busy) return;
+            if (newC.text.length < 4) {
+              setD(() => err = '新密码至少 4 位');
+              return;
+            }
+            if (newC.text != confirmC.text) {
+              setD(() => err = '两次输入的新密码不一致');
+              return;
+            }
+            setD(() {
+              busy = true;
+              err = null;
+            });
+            final msg = await app.changePassword(kind, oldC.text, newC.text);
+            if (!ctx.mounted) return;
+            if (msg == null) {
+              Navigator.of(ctx).pop(true);
+            } else {
+              setD(() {
+                busy = false;
+                err = msg;
+              });
+            }
+          }
+
+          return AlertDialog(
+            title: Text(title, style: const TextStyle(fontSize: 20, fontWeight: FontWeight.w800)),
+            content: SingleChildScrollView(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: <Widget>[
+                  PasswordField(controller: oldC, hint: '原密码', enabled: !busy),
+                  const SizedBox(height: 10),
+                  PasswordField(controller: newC, hint: '新密码（至少 4 位）', enabled: !busy),
+                  const SizedBox(height: 10),
+                  PasswordField(controller: confirmC, hint: '再输一次新密码', enabled: !busy, onSubmitted: (_) => submit()),
+                  if (err != null)
+                    Padding(
+                      padding: const EdgeInsets.only(top: 10),
+                      child: Text(err!, style: const TextStyle(fontSize: 15, color: AppColors.red, fontWeight: FontWeight.w700)),
+                    ),
+                ],
+              ),
+            ),
+            actions: <Widget>[
+              TextButton(
+                onPressed: busy ? null : () => Navigator.of(ctx).pop(false),
+                child: const Text('取消', style: TextStyle(fontSize: 17, color: AppColors.inkSub)),
+              ),
+              TextButton(
+                onPressed: busy ? null : submit,
+                child: busy
+                    ? const SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2.2, color: AppColors.red))
+                    : const Text('确认修改', style: TextStyle(fontSize: 17, fontWeight: FontWeight.w800, color: AppColors.red)),
+              ),
+            ],
+          );
+        },
+      ),
+    );
+    oldC.dispose();
+    newC.dispose();
+    confirmC.dispose();
+    if (done == true && mounted) {
+      showAppSnack(context, '密码已更新，下次使用新密码');
+    }
+  }
+
+  Future<void> _reset() async {
+    final app = AppScope.of(context);
+    final ok = await showConfirmDialog(
+      context,
+      title: '重置本机配置？',
+      message: '将清除这台手机的密码、Gitee 令牌、同步密钥和本地缓存，需要重新走首次配置。\n\n仓库里的加密数据不会被删除；用同一个同步密钥重新连接后，数据会重新拉回来。如果本机有还没同步的修改，会丢失。',
+      confirmText: '重置本机',
+      danger: true,
+    );
+    if (ok != true || !mounted) return;
+    Navigator.of(context).popUntil((r) => r.isFirst);
+    await app.resetLocal();
+  }
+
+  void _lock() {
+    final app = AppScope.of(context);
+    Navigator.of(context).popUntil((r) => r.isFirst);
+    app.lock();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final app = AppScope.of(context);
+    final cfg = app.config;
+    final role = app.role;
+    final fp = app.keyBytes == null ? '—' : CryptoService.keyFingerprint(app.keyBytes!);
+    final dirty = app.cache?.dirty ?? false;
+    final branch = (cfg?.mainBranch ?? '').isEmpty ? '未探测（同步后自动识别）' : cfg!.mainBranch;
+
+    return Scaffold(
+      body: SafeArea(
+        bottom: false,
+        child: Column(
+          children: <Widget>[
+            AppTopBar(
+              title: '设置',
+              leading: BackTextButton(onTap: () => Navigator.of(context).pop()),
+            ),
+            Expanded(
+              child: ListView(
+                padding: const EdgeInsets.fromLTRB(18, 6, 18, 40),
+                children: <Widget>[
+                  const _SectionLabel('本机身份'),
+                  AppCard(
+                    padding: const EdgeInsets.fromLTRB(18, 14, 18, 14),
+                    child: Column(
+                      children: <Widget>[
+                        _InfoRow(label: '身份', value: '${cfg?.nickname ?? ''} · ${role.label}'),
+                        _InfoRow(label: '仓库', value: cfg?.repoFull ?? ''),
+                        _InfoRow(label: '正式分支', value: branch),
+                        _InfoRow(label: '同步密钥指纹', value: fp),
+                        _InfoRow(label: '软件版本', value: '1.0.0', last: true),
+                      ],
+                    ),
+                  ),
+
+                  const _SectionLabel('密码'),
+                  AppCard(
+                    padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 4),
+                    child: Column(
+                      children: <Widget>[
+                        _Tile(
+                          icon: Icons.lock_outline,
+                          title: '修改查看密码',
+                          subtitle: '打开软件时使用',
+                          onTap: () => _changePassword(app, 'view', '修改查看密码'),
+                        ),
+                        if (role != AppRole.viewer)
+                          _Tile(
+                            icon: Icons.edit_outlined,
+                            title: '修改编辑密码',
+                            subtitle: '保存修改前验证',
+                            onTap: () => _changePassword(app, 'edit', '修改编辑密码'),
+                          ),
+                        if (role == AppRole.admin)
+                          _Tile(
+                            icon: Icons.delete_outline,
+                            title: '修改回收站密码',
+                            subtitle: '恢复/彻底删除时验证',
+                            onTap: () => _changePassword(app, 'recycle', '修改回收站密码'),
+                          ),
+                      ],
+                    ),
+                  ),
+
+                  const _SectionLabel('同步'),
+                  AppCard(
+                    padding: const EdgeInsets.fromLTRB(18, 14, 18, 16),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: <Widget>[
+                        _InfoRow(label: '正式库版本', value: 'v${app.main.version}'),
+                        _InfoRow(label: '记录数', value: '${app.main.list.where((r) => !r.isDeleted).length} 条有效 / ${app.deletedRecords.length} 条回收站'),
+                        _InfoRow(
+                          label: '上次同步',
+                          value: app.lastSyncAt == null || app.lastSyncAt!.isEmpty
+                              ? '尚未同步'
+                              : app.lastSyncAt!.substring(0, 16).replaceAll('T', ' '),
+                        ),
+                        _InfoRow(label: '本机状态', value: dirty ? '有修改未推送' : '已同步', last: app.lastSyncError == null),
+                        if (app.lastSyncError != null)
+                          Container(
+                            margin: const EdgeInsets.only(bottom: 8),
+                            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+                            decoration: BoxDecoration(color: AppColors.redSoft, borderRadius: BorderRadius.circular(12)),
+                            child: Text(
+                              '上次错误：${app.lastSyncError}',
+                              style: const TextStyle(fontSize: 14, color: AppColors.red, fontWeight: FontWeight.w700, height: 1.4),
+                            ),
+                          ),
+                        const SizedBox(height: 6),
+                        GradientButton(
+                          label: app.syncing ? '正在同步…' : '立即同步刷新',
+                          icon: Icons.sync,
+                          busy: app.syncing,
+                          height: 52,
+                          fontSize: 19,
+                          colors: const <Color>[AppColors.redLight, AppColors.redDark],
+                          onPressed: app.syncing ? null : _refresh,
+                        ),
+                      ],
+                    ),
+                  ),
+
+                  const _SectionLabel('本机操作'),
+                  AppCard(
+                    padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 4),
+                    child: Column(
+                      children: <Widget>[
+                        _Tile(
+                          icon: Icons.lock_rounded,
+                          title: '锁定（退出到密码页）',
+                          subtitle: '不删除任何数据',
+                          onTap: _lock,
+                        ),
+                        _Tile(
+                          icon: Icons.restart_alt,
+                          title: '重置本机配置',
+                          subtitle: '清除本机密码、令牌与缓存，重新配置',
+                          titleColor: AppColors.red,
+                          onTap: _reset,
+                        ),
+                      ],
+                    ),
+                  ),
+
+                  const Padding(
+                    padding: EdgeInsets.fromLTRB(6, 18, 6, 0),
+                    child: Text(
+                      '说明：\n'
+                      '· 账本数据用同步密钥做 AES-256-GCM 加密后再存进 Gitee 私有仓库；仓库里只有密文，别人（包括 Git 历史）看不到明文。\n'
+                      '· 本机密码只保存 Argon2id 哈希，不保存明文。\n'
+                      '· 正式分支（main.json）只有管理员令牌能写；成员只往 pending 分支提交加密申请，由管理员在本机审核合并。\n'
+                      '· 只读设备的观察者令牌只能读，不能写。\n'
+                      '· 忘了查看密码只能“重置本机配置”后重新填写（仓库数据不受影响）。',
+                      style: TextStyle(fontSize: 13, color: AppColors.inkSub, height: 1.6),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _SectionLabel extends StatelessWidget {
+  final String text;
+
+  const _SectionLabel(this.text);
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(6, 18, 6, 8),
+      child: Text(text, style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w800, color: AppColors.inkSub, letterSpacing: 0.5)),
+    );
+  }
+}
+
+class _InfoRow extends StatelessWidget {
+  final String label;
+  final String value;
+  final bool last;
+
+  const _InfoRow({required this.label, required this.value, this.last = false});
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: EdgeInsets.only(bottom: last ? 0 : 10),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: <Widget>[
+          SizedBox(
+            width: 112,
+            child: Text(label, style: const TextStyle(fontSize: 15, color: AppColors.inkSub, fontWeight: FontWeight.w700, height: 1.45)),
+          ),
+          Expanded(
+            child: Text(value, style: const TextStyle(fontSize: 16, color: AppColors.ink, fontWeight: FontWeight.w700, height: 1.45)),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _Tile extends StatelessWidget {
+  final IconData icon;
+  final String title;
+  final String subtitle;
+  final Color? titleColor;
+  final VoidCallback onTap;
+
+  const _Tile({
+    required this.icon,
+    required this.title,
+    required this.subtitle,
+    this.titleColor,
+    required this.onTap,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return Material(
+      color: Colors.transparent,
+      borderRadius: BorderRadius.circular(14),
+      child: InkWell(
+        borderRadius: BorderRadius.circular(14),
+        onTap: onTap,
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 12),
+          child: Row(
+            children: <Widget>[
+              Icon(icon, size: 24, color: titleColor ?? AppColors.ink),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: <Widget>[
+                    Text(title, style: TextStyle(fontSize: 18, fontWeight: FontWeight.w700, color: titleColor ?? AppColors.ink)),
+                    const SizedBox(height: 2),
+                    Text(subtitle, style: const TextStyle(fontSize: 13, color: AppColors.inkMuted)),
+                  ],
+                ),
+              ),
+              const Icon(Icons.chevron_right, color: AppColors.inkMuted, size: 22),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}

@@ -1,0 +1,388 @@
+import 'dart:convert';
+
+import 'package:flutter_test/flutter_test.dart';
+import 'package:http/http.dart' as http;
+import 'package:http/testing.dart';
+import 'package:renqing_app/core/crypto.dart';
+import 'package:renqing_app/core/format.dart';
+import 'package:renqing_app/data/models.dart';
+import 'package:renqing_app/domain/ledger.dart';
+import 'package:renqing_app/sync/gitee_client.dart';
+import 'package:renqing_app/sync/sync_service.dart';
+
+void main() {
+  group('金额与格式', () {
+    test('元转分', () {
+      expect(parseYuanToCents('800'), 80000);
+      expect(parseYuanToCents('800.5'), 80050);
+      expect(parseYuanToCents('800.50'), 80050);
+      expect(parseYuanToCents('¥1,234.56'), 123456);
+      expect(parseYuanToCents('0.01'), 1);
+      expect(parseYuanToCents(''), null);
+      expect(parseYuanToCents('abc'), null);
+      expect(parseYuanToCents('1.234'), null);
+      expect(parseYuanToCents('-5'), null);
+    });
+
+    test('分转显示', () {
+      expect(fmtYuan(80000), '¥800.00');
+      expect(fmtYuan(123456), '¥1,234.56');
+      expect(fmtYuan(1), '¥0.01');
+      expect(fmtYuan(-50000), '-¥500.00');
+      expect(centsToPlain(80000), '800.00');
+      expect(centsToPlain(1), '0.01');
+    });
+
+    test('日期与 UUID', () {
+      expect(isValidYmd('2026-12-25'), true);
+      expect(isValidYmd('2026-02-30'), false);
+      expect(isValidYmd('2026-2-5'), false);
+      final id = genUuid();
+      expect(RegExp(r'^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$').hasMatch(id), true);
+      expect(genUuid() != id, true);
+    });
+  });
+
+  group('记录模型与状态', () {
+    RecordModel rec({int moneyIn = 0, int moneyBack = 0, bool deleted = false}) => RecordModel(
+          id: 'id1',
+          name: '张三',
+          relation: '亲戚',
+          event: '结婚',
+          eventDate: '2026-12-20',
+          moneyIn: moneyIn,
+          moneyBack: moneyBack,
+          backDate: '',
+          remark: '随礼',
+          createTime: '2026-12-20T10:00:00',
+          updateTime: '2026-12-21T10:00:00',
+          isDeleted: deleted,
+        );
+
+    test('状态分类', () {
+      expect(rec(moneyIn: 80000).isDue, true);
+      expect(rec(moneyIn: 80000).statusLabel, '待还礼');
+      expect(rec(moneyIn: 80000, moneyBack: 30000).isDue, true);
+      expect(rec(moneyIn: 80000, moneyBack: 30000).statusLabel, '部分回礼');
+      expect(rec(moneyIn: 80000).balance, 80000);
+      expect(rec(moneyIn: 80000, moneyBack: 80000).isDone, true);
+      expect(rec(moneyIn: 80000, moneyBack: 80000).statusLabel, '已还礼');
+      expect(rec(moneyIn: 80000, moneyBack: 100000).isDone, true);
+      expect(rec(moneyIn: 80000, moneyBack: 100000).statusLabel, '我方多送');
+      expect(rec(moneyIn: 80000, deleted: true).isDue, false);
+      expect(rec(moneyIn: 80000, deleted: true).isDone, false);
+      expect(rec().isDone, false);
+      final done = rec(moneyIn: 80000, moneyBack: 80000);
+      expect(done.displayBackDate, '2026-12-21');
+    });
+
+    test('JSON 往返', () {
+      final r = rec(moneyIn: 80000, moneyBack: 50000);
+      final r2 = RecordModel.fromJson(r.toJson());
+      expect(r2.id, r.id);
+      expect(r2.moneyIn, 80000);
+      expect(r2.moneyBack, 50000);
+      expect(r2.balance, 30000);
+    });
+
+    test('统计', () {
+      final all = <RecordModel>[
+        rec(moneyIn: 80000),
+        rec(moneyIn: 80000, moneyBack: 30000),
+        rec(moneyIn: 80000, moneyBack: 80000),
+        rec(moneyIn: 50000, moneyBack: 80000),
+        rec(moneyIn: 10000, deleted: true),
+      ];
+      final s = computeStats(all);
+      expect(s.totalIn, 290000);
+      expect(s.totalBack, 190000);
+      expect(s.dueCount, 2);
+      expect(s.totalDue, 80000 + 50000);
+      expect(s.doneCount, 2);
+      expect(s.totalOver, 30000);
+      expect(s.deletedCount, 1);
+    });
+  });
+
+  group('加解密与密码', () {
+    test('信封 AES-GCM 往返与防篡改', () async {
+      final key = CryptoService.randomBytes(32);
+      final payload = <String, dynamic>{'version': 3, 'updatedAt': '2026-12-25T10:00:00', 'list': <dynamic>[]};
+      final env = await CryptoService.encryptEnvelope(payload, key, aad: 'main');
+      final dec = await CryptoService.decryptEnvelope(env, key, expectedAad: 'main');
+      expect(dec['version'], 3);
+      // 错误用途
+      expect(() => CryptoService.decryptEnvelope(env, key, expectedAad: 'pending'), throwsFormatException);
+      // 错误密钥
+      final badKey = CryptoService.randomBytes(32);
+      expect(() => CryptoService.decryptEnvelope(env, badKey, expectedAad: 'main'), throwsFormatException);
+      // 篡改密文
+      final map = jsonDecode(env) as Map<String, dynamic>;
+      final ct = base64Decode(map['ciphertext'] as String);
+      ct[0] = ct[0] ^ 0xff;
+      map['ciphertext'] = base64Encode(ct);
+      expect(() => CryptoService.decryptEnvelope(jsonEncode(map), key, expectedAad: 'main'), throwsFormatException);
+      // 每次加密 nonce 不同
+      final env2 = await CryptoService.encryptEnvelope(payload, key, aad: 'main');
+      expect(env2 != env, true);
+    });
+
+    test('同步密钥解析', () {
+      final k = CryptoService.generateSyncKey();
+      expect(CryptoService.parseSyncKey(k)?.length, 32);
+      expect(CryptoService.keyFingerprint(CryptoService.parseSyncKey(k)!), isNotEmpty);
+      expect(CryptoService.parseSyncKey('not-a-key'), null);
+    });
+
+    test('Argon2id 密码哈希与校验', () async {
+      final sw = Stopwatch()..start();
+      final hash = await PasswordHasher.hash('1234');
+      final cost = sw.elapsedMilliseconds;
+      expect(hash.contains(':'), true);
+      expect(await PasswordHasher.verify('1234', hash), true);
+      expect(await PasswordHasher.verify('1235', hash), false);
+      expect(await PasswordHasher.verify('1234', 'bad-format'), false);
+      // 记录耗时，便于掌握真机解锁大致耗时（纯 Dart）
+      // ignore: avoid_print
+      print('Argon2id hash cost on this machine: ${cost}ms');
+    }, timeout: const Timeout(Duration(seconds: 60)));
+  });
+
+  group('审核合并', () {
+    MainData baseMain() => MainData(version: 5, updatedAt: '2026-12-20T00:00:00', list: <RecordModel>[
+          RecordModel(
+            id: 'rec1',
+            name: '张三',
+            relation: '亲戚',
+            event: '结婚',
+            eventDate: '2026-12-20',
+            moneyIn: 80000,
+            moneyBack: 0,
+            remark: '',
+            createTime: '2026-12-20T00:00:00',
+            updateTime: '2026-12-20T00:00:00',
+          ),
+        ]);
+
+    PendingApply apply(String type, RecordModel data) => PendingApply(
+          applyId: 'a1',
+          submitUser: '妈妈',
+          submitTime: '2026-12-21T00:00:00',
+          changeType: type,
+          baseVersion: 5,
+          data: data,
+        );
+
+    test('新增申请合并', () {
+      final m = baseMain();
+      final incoming = RecordModel.fromJson(m.list.first.toJson())
+        ..id = 'rec2'
+        ..name = '李四'
+        ..moneyIn = 50000;
+      final out = applyPending(m, apply('create', incoming), nowIso: '2026-12-25T10:00:00');
+      expect(out.version, 6);
+      expect(out.list.length, 2);
+      expect(out.list.firstWhere((r) => r.id == 'rec2').name, '李四');
+      expect(m.list.length, 1); // 不修改入参
+    });
+
+    test('修改申请合并并保留 createTime/删除标记', () {
+      final m = baseMain();
+      final incoming = RecordModel.fromJson(m.list.first.toJson())
+        ..moneyBack = 80000
+        ..backDate = '2026-12-24'
+        ..updateTime = 'fake';
+      final out = applyPending(m, apply('update', incoming), nowIso: '2026-12-25T10:00:00');
+      final r = out.list.first;
+      expect(r.moneyBack, 80000);
+      expect(r.balance, 0);
+      expect(r.isDone, true);
+      expect(r.createTime, '2026-12-20T00:00:00');
+      expect(r.updateTime, '2026-12-25T10:00:00');
+    });
+
+    test('修改不存在的记录报错', () {
+      final m = baseMain();
+      final incoming = RecordModel.fromJson(m.list.first.toJson())..id = 'missing';
+      expect(() => applyPending(m, apply('update', incoming)), throwsFormatException);
+    });
+
+    test('删除申请移入回收站', () {
+      final m = baseMain();
+      final out = applyPending(m, apply('delete', m.list.first), nowIso: '2026-12-25T10:01:00');
+      expect(out.list.first.isDeleted, true);
+      expect(out.list.first.isDue, false);
+    });
+
+    test('差异行', () {
+      final m = baseMain();
+      final incoming = RecordModel.fromJson(m.list.first.toJson())
+        ..moneyBack = 80000
+        ..remark = '回礼 800';
+      final rows = diffPending(m, apply('update', incoming));
+      final fields = rows.map((e) => e.field).toList();
+      expect(fields.contains('我给他'), true);
+      expect(fields.contains('备注'), true);
+      expect(fields.contains('状态'), true);
+      expect(fields.contains('姓名'), false);
+      final remarkRow = rows.firstWhere((e) => e.field == '备注');
+      expect(remarkRow.oldValue, '');
+      expect(remarkRow.newValue, '回礼 800');
+    });
+  });
+
+  group('Gitee 同步流程（模拟 HTTP）', () {
+    test('管理员推 main 并拉回，成员提交 pending 并列出', () async {
+      final key = CryptoService.randomBytes(32);
+      final store = <String, String>{}; // path|ref -> content text
+      final shas = <String, String>{};
+      var shaCounter = 0;
+
+      String keyOf(String path, String ref) => '$path|$ref';
+
+      final mock = MockClient((request) async {
+        final path = Uri.decodeComponent(request.url.path.split('/contents/').last);
+        if (request.method == 'GET') {
+          if (path == 'pending') {
+            // 目录列表
+            final files = store.keys
+                .where((k) => k.startsWith('pending/') && k.endsWith('|pending'))
+                .map((k) => k.split('|').first)
+                .toList();
+            final arr = files
+                .map((p) => <String, dynamic>{
+                      'type': 'file',
+                      'name': p.split('/').last,
+                      'path': p,
+                      'sha': shas[keyOf(p, 'pending')] ?? '',
+                    })
+                .toList();
+            return http.Response(jsonEncode(arr), 200, headers: <String, String>{'content-type': 'application/json'});
+          }
+          final ref = request.url.queryParameters['ref'] ?? '';
+          final content = store[keyOf(path, ref)];
+          if (content == null) return http.Response('{"message":"Not Found"}', 404);
+          return http.Response(
+            jsonEncode(<String, dynamic>{
+              'type': 'file',
+              'name': path.split('/').last,
+              'path': path,
+              'sha': shas[keyOf(path, ref)],
+              'content': base64Encode(utf8.encode(content)),
+            }),
+            200,
+            headers: <String, String>{'content-type': 'application/json'},
+          );
+        }
+        if (request.method == 'PUT') {
+          final body = jsonDecode(request.body) as Map<String, dynamic>;
+          final ref = body['branch'] as String;
+          final k = keyOf(path, ref);
+          if (shas.containsKey(k)) {
+            // 更新时要求带正确 sha
+            if (body['sha'] == null) return http.Response('{"message":"sha is required"}', 422);
+            if (body['sha'] != shas[k]) return http.Response('{"message":"sha mismatch"}', 409);
+          } else if (body['sha'] != null) {
+            return http.Response('{"message":"file not exists"}', 404);
+          }
+          store[k] = utf8.decode(base64Decode(body['content'] as String));
+          shas[k] = 'sha${++shaCounter}';
+          return http.Response(
+            jsonEncode(<String, dynamic>{
+              'content': <String, dynamic>{'sha': shas[k], 'path': path},
+            }),
+            201,
+            headers: <String, String>{'content-type': 'application/json'},
+          );
+        }
+        if (request.method == 'DELETE') {
+          final ref = request.url.queryParameters['branch'] ?? '';
+          final k = keyOf(path, ref);
+          if (!shas.containsKey(k)) return http.Response('{"message":"Not Found"}', 404);
+          store.remove(k);
+          shas.remove(k);
+          return http.Response(jsonEncode(<String, dynamic>{'commit': <String, dynamic>{'sha': 'c'}}), 200);
+        }
+        return http.Response('{"message":"unexpected"}', 500);
+      });
+
+      GiteeClient makeClient() => GiteeClient(owner: 'u', repo: 'r', token: 't', httpClient: mock);
+
+      final adminSync = SyncService(client: makeClient(), keyBytes: key, mainBranch: 'master');
+      // 首次空库
+      expect(await adminSync.pullMain(), null);
+      final m0 = MainData.empty()..list.add(RecordModel(
+        id: 'rec1',
+        name: '张三',
+        event: '结婚',
+        eventDate: '2026-12-20',
+        moneyIn: 80000,
+        moneyBack: 0,
+        createTime: '2026-12-20T00:00:00',
+        updateTime: '2026-12-20T00:00:00',
+      ));
+      final sha1 = await adminSync.pushMain(m0, sha: null);
+      expect(sha1, isNotEmpty);
+      // 仓库里是密文，不含明文姓名
+      expect(store['data/main.json|master']!.contains('张三'), false);
+      final pulled = await adminSync.pullMain();
+      expect(pulled, isNotNull);
+      expect(pulled!.data.version, m0.version);
+      expect(pulled.data.list.first.name, '张三');
+      expect(pulled.sha, sha1);
+
+      // 成员提交待审
+      final memberSync = SyncService(client: makeClient(), keyBytes: key, mainBranch: 'master');
+      final newRec = RecordModel(
+        id: 'rec2',
+        name: '李四',
+        event: '寿宴',
+        eventDate: '2026-12-22',
+        moneyIn: 30000,
+        moneyBack: 0,
+        createTime: '2026-12-22T00:00:00',
+        updateTime: '2026-12-22T00:00:00',
+      );
+      final apply = PendingApply(
+        applyId: 'a1',
+        submitUser: '妈妈',
+        submitTime: '2026-12-25T10:00:00',
+        changeType: 'create',
+        baseVersion: 1,
+        data: newRec,
+      );
+      final fileName = '20261225_100000_abcdef.json';
+      final pSha = await memberSync.submitPending(apply, fileName);
+      expect(pSha, isNotEmpty);
+      expect(store['pending/$fileName|pending']!.contains('李四'), false);
+
+      // 管理员列待审并合并
+      final list = await adminSync.listPending();
+      expect(list.items.length, 1);
+      expect(list.skipped, 0);
+      expect(list.items.first.apply.data.name, '李四');
+      final merged = applyPending(pulled.data, list.items.first.apply);
+      final sha2 = await adminSync.pushMain(merged, sha: pulled.sha);
+      expect(sha2 != sha1, true);
+      await adminSync.deletePending(list.items.first, reason: 'approve');
+      final list2 = await adminSync.listPending();
+      expect(list2.items.isEmpty, true);
+      final pulled2 = await adminSync.pullMain();
+      expect(pulled2!.data.version, 2);
+      expect(pulled2.data.list.length, 2);
+
+      // 旧 sha 再推应冲突
+      expect(
+        () => adminSync.pushMain(merged, sha: pulled.sha),
+        throwsA(isA<GiteeApiException>()),
+      );
+    });
+
+    test('错误 key 无法解密', () async {
+      final key = CryptoService.randomBytes(32);
+      final otherKey = CryptoService.randomBytes(32);
+      final env = await CryptoService.encryptEnvelope(<String, dynamic>{'version': 1, 'list': <dynamic>[]}, key, aad: 'main');
+      expect(() => CryptoService.decryptEnvelope(env, otherKey, expectedAad: 'main'), throwsFormatException);
+    });
+  });
+}
