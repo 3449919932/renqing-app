@@ -256,6 +256,8 @@ class AppConfig {
   String viewHash;
   String? editHash;
   String? recycleHash;
+  bool listPaging; // 待回礼/已回礼名单是否分页显示
+  int pageSize; // 每页显示条数
 
   AppConfig({
     required this.role,
@@ -266,6 +268,8 @@ class AppConfig {
     required this.viewHash,
     this.editHash,
     this.recycleHash,
+    this.listPaging = true,
+    this.pageSize = 20,
   });
 
   String get repoFull => '$owner/$repo';
@@ -279,6 +283,8 @@ class AppConfig {
     'viewHash': viewHash,
     'editHash': editHash,
     'recycleHash': recycleHash,
+    'listPaging': listPaging,
+    'pageSize': pageSize,
   };
 
   factory AppConfig.fromJson(Map<String, dynamic> j) => AppConfig(
@@ -290,6 +296,8 @@ class AppConfig {
     viewHash: (j['viewHash'] ?? '').toString(),
     editHash: j['editHash'] as String?,
     recycleHash: j['recycleHash'] as String?,
+    listPaging: j['listPaging'] != false,
+    pageSize: (j['pageSize'] as num?)?.toInt() ?? 20,
   );
 }
 

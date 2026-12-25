@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'package:material_ui/material_ui.dart';
 
 import '../core/format.dart';
@@ -21,12 +23,29 @@ class DoneListScreen extends StatefulWidget {
 
 class _DoneListScreenState extends State<DoneListScreen> {
   final TextEditingController _searchCtrl = TextEditingController();
+  final ScrollController _scroll = ScrollController();
   String _query = '';
+  int _page = 1;
 
   @override
   void dispose() {
     _searchCtrl.dispose();
+    _scroll.dispose();
     super.dispose();
+  }
+
+  void _goPage(int page) {
+    if (!mounted) return;
+    setState(() => _page = page);
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (_scroll.hasClients) {
+        _scroll.animateTo(
+          0,
+          duration: const Duration(milliseconds: 220),
+          curve: Curves.easeOut,
+        );
+      }
+    });
   }
 
   @override
@@ -35,6 +54,21 @@ class _DoneListScreenState extends State<DoneListScreen> {
     final all = app.doneRecords;
     final list = filterRecordsByQuery(all, _query);
     final query = _query.trim();
+    final paging = app.listPaging;
+    final pageSize = app.listPageSize;
+    final pageCount = paging
+        ? math.max(1, (list.length / pageSize).ceil())
+        : 1;
+    if (_page > pageCount) _page = pageCount;
+    if (_page < 1) _page = 1;
+    final page = _page;
+    final visible = paging
+        ? list.sublist(
+            (page - 1) * pageSize,
+            math.min(page * pageSize, list.length),
+          )
+        : list;
+    final showPager = paging && pageCount > 1;
     final canEdit = app.role == AppRole.admin || app.role == AppRole.member;
 
     return Scaffold(
@@ -60,7 +94,10 @@ class _DoneListScreenState extends State<DoneListScreen> {
             if (all.isNotEmpty)
               PersonSearchBar(
                 controller: _searchCtrl,
-                onChanged: (value) => setState(() => _query = value),
+                onChanged: (value) => setState(() {
+                  _query = value;
+                  _page = 1;
+                }),
                 onListenNames: () => _openListenNames(),
               ),
             Expanded(
@@ -96,11 +133,21 @@ class _DoneListScreenState extends State<DoneListScreen> {
                         ],
                       )
                     : ListView.separated(
+                        controller: _scroll,
                         physics: const AlwaysScrollableScrollPhysics(),
                         padding: const EdgeInsets.fromLTRB(20, 6, 20, 36),
-                        itemCount: list.length + 1,
+                        itemCount: visible.length + 1 + (showPager ? 1 : 0),
                         separatorBuilder: (_, __) => const SizedBox(height: 14),
                         itemBuilder: (context, index) {
+                          if (showPager && index == visible.length + 1) {
+                            return ListPager(
+                              page: page,
+                              pageCount: pageCount,
+                              pageSize: pageSize,
+                              total: list.length,
+                              onPage: _goPage,
+                            );
+                          }
                           if (index == 0) {
                             return Padding(
                               padding: const EdgeInsets.only(
@@ -119,7 +166,7 @@ class _DoneListScreenState extends State<DoneListScreen> {
                               ),
                             );
                           }
-                          final r = list[index - 1];
+                          final r = visible[index - 1];
                           return _DoneCard(
                             record: r,
                             onTap: canEdit ? () => _openEdit(context, r) : null,
@@ -147,7 +194,10 @@ class _DoneListScreenState extends State<DoneListScreen> {
         : picked.name.trim();
     _searchCtrl.text = q;
     _searchCtrl.selection = TextSelection.collapsed(offset: q.length);
-    setState(() => _query = q);
+    setState(() {
+      _query = q;
+      _page = 1;
+    });
   }
 
   void _openEdit(BuildContext context, RecordModel r) {

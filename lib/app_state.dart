@@ -40,6 +40,22 @@ class AppState extends ChangeNotifier {
   String syncKeyText = '';
   List<int>? keyBytes;
 
+  /// 本次打开软件期间已验证过的编辑密码（只放内存，不落盘；
+  /// 关掉软件或退出账号后自动失效，需要重新输入一次）。
+  String? _sessionEditPassword;
+
+  bool get editUnlocked => _sessionEditPassword != null;
+
+  /// 名单是否分页显示（默认开启）与每页条数（默认 20）。
+  bool get listPaging => config?.listPaging ?? true;
+
+  int get listPageSize {
+    final n = config?.pageSize ?? 20;
+    if (n < 5) return 5;
+    if (n > 200) return 200;
+    return n;
+  }
+
   bool syncing = false;
   bool busy = false;
   String? lastSyncError;
@@ -173,6 +189,7 @@ class AppState extends ChangeNotifier {
     keyBytes = kb;
     syncKeyText = base64Encode(kb);
     lastSyncError = null;
+    _sessionEditPassword = null;
     phase = AppPhase.ready;
     notifyListeners();
 
@@ -214,7 +231,31 @@ class AppState extends ChangeNotifier {
     if (cfg == null) return false;
     final hash = kind == 'edit' ? cfg.editHash : cfg.recycleHash;
     if (hash == null || hash.isEmpty) return false;
-    return PasswordHasher.verify(password, hash);
+    final ok = await PasswordHasher.verify(password, hash);
+    if (ok && kind == 'edit') {
+      // 验证成功后在本次打开期间复用，避免每添加/修改一条都重新输入。
+      _sessionEditPassword = password;
+    }
+    return ok;
+  }
+
+  /// 名单分页开关（设置页使用）。
+  Future<void> setListPaging(bool enabled) async {
+    final cfg = config;
+    if (cfg == null) return;
+    cfg.listPaging = enabled;
+    await store.saveConfig(cfg);
+    notifyListeners();
+  }
+
+  /// 每页显示条数（5~200，设置页提供常用档位）。
+  Future<void> setListPageSize(int size) async {
+    final cfg = config;
+    if (cfg == null) return;
+    final n = size < 5 ? 5 : (size > 200 ? 200 : size);
+    cfg.pageSize = n;
+    await store.saveConfig(cfg);
+    notifyListeners();
   }
 
   /// 退出账号是否已有可验证的密码（新版所有角色都有回收站密码；旧版成员可用编辑密码）。
@@ -248,6 +289,8 @@ class AppState extends ChangeNotifier {
     final hash = await PasswordHasher.hash(newPassword);
     if (kind == 'edit') {
       cfg.editHash = hash;
+      // 改成新密码后，本次打开期间直接沿用新密码，免得马上又弹验证。
+      _sessionEditPassword = newPassword;
     } else {
       cfg.recycleHash = hash;
     }
@@ -270,6 +313,7 @@ class AppState extends ChangeNotifier {
     keyBytes = null;
     lastSyncError = null;
     lastSyncAt = null;
+    _sessionEditPassword = null;
     phase = AppPhase.setup;
     notifyListeners();
   }

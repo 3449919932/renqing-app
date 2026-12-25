@@ -627,4 +627,33 @@ void main() {
       expect(s.event, '乔迁');
     });
   });
+
+  group('本机配置：分页与兼容旧版', () {
+    test('旧版配置没有分页字段时默认开启、每页 20 人', () {
+      final cfg = AppConfig.fromJson(<String, dynamic>{
+        'role': 'admin',
+        'nickname': '我',
+        'owner': 'o',
+        'repo': 'r',
+        'viewHash': '',
+      });
+      expect(cfg.listPaging, isTrue);
+      expect(cfg.pageSize, 20);
+    });
+
+    test('分页设置 JSON 往返', () {
+      final cfg = AppConfig(
+        role: AppRole.member,
+        nickname: '家人',
+        owner: 'o',
+        repo: 'r',
+        viewHash: '',
+        listPaging: false,
+        pageSize: 50,
+      );
+      final back = AppConfig.fromJson(cfg.toJson());
+      expect(back.listPaging, isFalse);
+      expect(back.pageSize, 50);
+    });
+  });
 }

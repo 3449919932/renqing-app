@@ -125,25 +125,41 @@ import Vision
     }
     speechRecognizer = recognizer
     speechLatestText = ""
+
+    // 先把音频会话切到录音模式，再读取麦克风格式并安装 tap；
+    // 顺序反了或格式无效时，AVAudioEngine 可能直接抛异常导致闪退。
+    do {
+      let session = AVAudioSession.sharedInstance()
+      try session.setCategory(.record, mode: .measurement, options: [])
+      try session.setActive(true, options: .notifyOthersOnDeactivation)
+    } catch {
+      finishVoice(nil, error: "语音识别启动失败，请手动输入姓名")
+      return
+    }
+
     let request = SFSpeechAudioBufferRecognitionRequest()
     request.shouldReportPartialResults = true
     request.taskHint = .search
-    if recognizer.supportsOnDeviceRecognition {
-      request.requiresOnDeviceRecognition = true
-    }
+    // 不强制 on-device 识别：部分 iOS 16 设备上强制本机会抛异常闪退，
+    // 交给系统自行选择本机或在线识别更稳。
     speechRequest = request
 
     let inputNode = speechAudioEngine.inputNode
     let format = inputNode.outputFormat(forBus: 0)
+    guard format.sampleRate > 0, format.channelCount > 0 else {
+      finishVoice(nil, error: "麦克风暂时不可用，请稍后再试或直接输入姓名")
+      return
+    }
+    if speechTapInstalled {
+      inputNode.removeTap(onBus: 0)
+      speechTapInstalled = false
+    }
     inputNode.installTap(onBus: 0, bufferSize: 1024, format: format) { [weak request] buffer, _ in
       request?.append(buffer)
     }
     speechTapInstalled = true
 
     do {
-      let session = AVAudioSession.sharedInstance()
-      try session.setCategory(.record, mode: .measurement, options: .duckOthers)
-      try session.setActive(true, options: .notifyOthersOnDeactivation)
       speechAudioEngine.prepare()
       try speechAudioEngine.start()
     } catch {
@@ -155,7 +171,7 @@ import Vision
     speechTimeoutTimer?.invalidate()
     speechTimeoutTimer = Timer.scheduledTimer(withTimeInterval: 7.0, repeats: false) { [weak self] _ in
       DispatchQueue.main.async {
-        guard let self = self else { return }
+        guard let self = self, self.voiceResult != nil else { return }
         if !self.speechLatestText.isEmpty {
           self.finishVoice(self.speechLatestText, error: nil)
         } else {
@@ -166,7 +182,7 @@ import Vision
 
     speechTask = recognizer.recognitionTask(with: request) { [weak self] result, error in
       DispatchQueue.main.async {
-        guard let self = self else { return }
+        guard let self = self, self.voiceResult != nil else { return }
         if let result = result {
           let text = result.bestTranscription.formattedString
             .trimmingCharacters(in: .whitespacesAndNewlines)
@@ -196,7 +212,7 @@ import Vision
     speechSilenceTimer?.invalidate()
     speechSilenceTimer = Timer.scheduledTimer(withTimeInterval: 1.3, repeats: false) { [weak self] _ in
       DispatchQueue.main.async {
-        guard let self = self, !self.speechLatestText.isEmpty else { return }
+        guard let self = self, self.voiceResult != nil, !self.speechLatestText.isEmpty else { return }
         self.finishVoice(self.speechLatestText, error: nil)
       }
     }
@@ -220,6 +236,7 @@ import Vision
       speechAudioEngine.inputNode.removeTap(onBus: 0)
       speechTapInstalled = false
     }
+    speechAudioEngine.reset()
     let session = AVAudioSession.sharedInstance()
     try? session.setActive(false, options: .notifyOthersOnDeactivation)
     try? session.setCategory(.playback, mode: .spokenAudio, options: [.duckOthers])

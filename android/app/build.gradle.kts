@@ -29,11 +29,20 @@ android {
         versionName = flutter.versionName
     }
 
+    signingConfigs {
+        create("release") {
+            // 固定签名密钥：以后每次更新都用同一把密钥，安卓可以直接覆盖安装，不会再报签名冲突。
+            // 密钥文件来自仓库里的 renqing-signing.jks.b64，GitHub Actions 构建前会解码成 renqing-signing.jks。
+            keyAlias = "renqing"
+            keyPassword = "RenqingSign2026!"
+            storeFile = file("renqing-signing.jks")
+            storePassword = "RenqingSign2026!"
+        }
+    }
+
     buildTypes {
         release {
-            // TODO: Add your own signing config for the release build.
-            // Signing with the debug keys for now, so `flutter run --release` works.
-            signingConfig = signingConfigs.getByName("debug")
+            signingConfig = signingConfigs.getByName("release")
             // 云主机只有 4GB 内存，关闭 R8 压缩避免内存抖动导致构建卡死（功能不受影响）
             isMinifyEnabled = false
             isShrinkResources = false

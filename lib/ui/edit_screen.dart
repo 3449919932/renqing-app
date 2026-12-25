@@ -107,6 +107,8 @@ class _EditScreenState extends State<EditScreen> {
 
   Future<bool> _askEditPassword() async {
     final app = AppScope.of(context);
+    // 本次打开软件期间已经验证过一次，后续添加/修改/删除都直接通过。
+    if (app.editUnlocked) return true;
     final ctrl = TextEditingController();
     String? err;
     var checking = false;
@@ -147,7 +149,7 @@ class _EditScreenState extends State<EditScreen> {
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: <Widget>[
                 const Text(
-                  '保存修改前，请输入编辑密码',
+                  '本次打开第一次保存前请输入编辑密码；验证后到关掉软件前都不用再输。',
                   style: TextStyle(fontSize: 16, color: AppColors.inkSub),
                 ),
                 const SizedBox(height: 14),

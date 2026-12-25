@@ -144,6 +144,52 @@ class _SettingsScreenState extends State<SettingsScreen> {
     }
   }
 
+  Future<void> _pickPageSize(AppState app) async {
+    const options = <int>[10, 20, 30, 50, 100];
+    final picked = await showDialog<int>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text(
+          '每页显示人数',
+          style: TextStyle(fontSize: 20, fontWeight: FontWeight.w800),
+        ),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: options.map((n) {
+            final selected = n == app.listPageSize;
+            return ListTile(
+              contentPadding: EdgeInsets.zero,
+              title: Text(
+                '每页 $n 人',
+                style: TextStyle(
+                  fontSize: 19,
+                  fontWeight: selected ? FontWeight.w900 : FontWeight.w600,
+                  color: AppColors.ink,
+                ),
+              ),
+              trailing: selected
+                  ? const Icon(Icons.check_circle_rounded, color: AppColors.red)
+                  : null,
+              onTap: () => Navigator.of(ctx).pop(n),
+            );
+          }).toList(),
+        ),
+        actions: <Widget>[
+          TextButton(
+            onPressed: () => Navigator.of(ctx).pop(),
+            child: const Text(
+              '取消',
+              style: TextStyle(fontSize: 17, color: AppColors.inkSub),
+            ),
+          ),
+        ],
+      ),
+    );
+    if (picked != null && mounted) {
+      await app.setListPageSize(picked);
+    }
+  }
+
   Future<void> _exitApp() async {
     final ok = await showConfirmDialog(
       context,
@@ -322,7 +368,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                         _InfoRow(label: '仓库', value: cfg?.repoFull ?? ''),
                         _InfoRow(label: '正式分支', value: branch),
                         _InfoRow(label: '同步密钥指纹', value: fp),
-                        _InfoRow(label: '软件版本', value: '1.0.5', last: true),
+                        _InfoRow(label: '软件版本', value: '1.0.6', last: true),
                       ],
                     ),
                   ),
@@ -339,7 +385,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                           _Tile(
                             icon: Icons.edit_outlined,
                             title: '修改编辑密码',
-                            subtitle: '保存修改前验证；编辑成员用你告诉的密码',
+                            subtitle: '本次打开验证一次即可；编辑成员用你告诉的密码',
                             onTap: () => _changePassword(app, 'edit', '修改编辑密码'),
                           ),
                           _Tile(
@@ -353,6 +399,69 @@ class _SettingsScreenState extends State<SettingsScreen> {
                       ),
                     ),
                   ],
+
+                  const _SectionLabel('名单显示'),
+                  AppCard(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 6,
+                      vertical: 4,
+                    ),
+                    child: Column(
+                      children: <Widget>[
+                        Padding(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 12,
+                            vertical: 8,
+                          ),
+                          child: Row(
+                            children: <Widget>[
+                              const Icon(
+                                Icons.view_list_rounded,
+                                size: 24,
+                                color: AppColors.ink,
+                              ),
+                              const SizedBox(width: 12),
+                              const Expanded(
+                                child: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: <Widget>[
+                                    Text(
+                                      '名单分页',
+                                      style: TextStyle(
+                                        fontSize: 18,
+                                        fontWeight: FontWeight.w700,
+                                        color: AppColors.ink,
+                                      ),
+                                    ),
+                                    SizedBox(height: 2),
+                                    Text(
+                                      '人多时每页显示固定人数，点“下一页”翻页；关闭后一直往下滑',
+                                      style: TextStyle(
+                                        fontSize: 13,
+                                        color: AppColors.inkMuted,
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                              Switch(
+                                value: app.listPaging,
+                                onChanged: (v) => app.setListPaging(v),
+                                activeThumbColor: AppColors.red,
+                              ),
+                            ],
+                          ),
+                        ),
+                        if (app.listPaging)
+                          _Tile(
+                            icon: Icons.format_list_numbered_rounded,
+                            title: '每页显示人数',
+                            subtitle: '当前每页 ${app.listPageSize} 人，点这里修改',
+                            onTap: () => _pickPageSize(app),
+                          ),
+                      ],
+                    ),
+                  ),
 
                   const _SectionLabel('同步'),
                   AppCard(
@@ -459,6 +568,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                       '· 正式分支（main.json）只有管理员令牌能写；成员只往 pending 分支提交加密申请，由管理员在本机审核合并。\n'
                       '· 只读设备的观察者令牌只能读，不能写。\n'
                       '· 查看密码已取消，打开 App 直接进入；编辑密码和回收站密码由管理员统一设置。\n'
+                      '· 编辑密码每次打开软件只需验证一次，关掉软件重新打开后才需要再输。\n'
                       '· 遇到同步失败时，上面“本机状态”下方会显示具体原因，截图发给管理员即可。',
                       style: TextStyle(
                         fontSize: 13,

@@ -500,6 +500,8 @@ class EmptyHint extends StatelessWidget {
 /// 公共的编辑密码确认弹窗：保存修改/回礼前校验。
 Future<bool> askEditPasswordDialog(BuildContext context) async {
   final app = AppScope.of(context);
+  // 本次打开软件期间已经验证过编辑密码，就不再重复弹窗。
+  if (app.editUnlocked) return true;
   final ctrl = TextEditingController();
   String? err;
   var checking = false;
@@ -540,7 +542,7 @@ Future<bool> askEditPasswordDialog(BuildContext context) async {
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: <Widget>[
               const Text(
-                '保存前，请输入编辑密码',
+                '本次打开第一次保存前请输入编辑密码；验证后到关掉软件前都不用再输。',
                 style: TextStyle(fontSize: 16, color: AppColors.inkSub),
               ),
               const SizedBox(height: 14),
@@ -599,4 +601,130 @@ Future<bool> askEditPasswordDialog(BuildContext context) async {
   );
   ctrl.dispose();
   return ok == true;
+}
+
+/// 名单翻页条：大按钮“上一页 / 下一页”，老人也好点。
+class ListPager extends StatelessWidget {
+  final int page;
+  final int pageCount;
+  final int pageSize;
+  final int total;
+  final ValueChanged<int> onPage;
+
+  const ListPager({
+    super.key,
+    required this.page,
+    required this.pageCount,
+    required this.pageSize,
+    required this.total,
+    required this.onPage,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(2, 8, 2, 4),
+      child: Column(
+        children: <Widget>[
+          Text(
+            '第 $page / $pageCount 页 · 每页 $pageSize 人 · 共 $total 人',
+            textAlign: TextAlign.center,
+            style: const TextStyle(
+              fontSize: 15,
+              fontWeight: FontWeight.w700,
+              color: AppColors.inkSub,
+            ),
+          ),
+          const SizedBox(height: 10),
+          Row(
+            children: <Widget>[
+              Expanded(
+                child: _PagerButton(
+                  label: '上一页',
+                  icon: Icons.chevron_left_rounded,
+                  iconFirst: true,
+                  primary: false,
+                  enabled: page > 1,
+                  onTap: () => onPage(page - 1),
+                ),
+              ),
+              const SizedBox(width: 12),
+              Expanded(
+                child: _PagerButton(
+                  label: '下一页',
+                  icon: Icons.chevron_right_rounded,
+                  iconFirst: false,
+                  primary: true,
+                  enabled: page < pageCount,
+                  onTap: () => onPage(page + 1),
+                ),
+              ),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _PagerButton extends StatelessWidget {
+  final String label;
+  final IconData icon;
+  final bool iconFirst;
+  final bool primary;
+  final bool enabled;
+  final VoidCallback onTap;
+
+  const _PagerButton({
+    required this.label,
+    required this.icon,
+    required this.iconFirst,
+    required this.primary,
+    required this.enabled,
+    required this.onTap,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final bg = !enabled
+        ? AppColors.border
+        : (primary ? AppColors.red : AppColors.card);
+    final fg = !enabled
+        ? AppColors.inkMuted
+        : (primary ? Colors.white : AppColors.ink);
+    final children = <Widget>[
+      Text(
+        label,
+        style: TextStyle(fontSize: 19, fontWeight: FontWeight.w900, color: fg),
+      ),
+      const SizedBox(width: 4),
+      Icon(icon, size: 26, color: fg),
+    ];
+    return Material(
+      color: bg,
+      borderRadius: BorderRadius.circular(18),
+      child: InkWell(
+        borderRadius: BorderRadius.circular(18),
+        onTap: enabled ? onTap : null,
+        child: Container(
+          height: 56,
+          alignment: Alignment.center,
+          decoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(18),
+            border: Border.all(
+              color: !enabled
+                  ? AppColors.border
+                  : (primary ? AppColors.red : AppColors.border),
+            ),
+          ),
+          child: Row(
+            mainAxisAlignment: MainAxisAlignment.center,
+            children: iconFirst
+                ? <Widget>[children[2], const SizedBox(width: 4), children[0]]
+                : children,
+          ),
+        ),
+      ),
+    );
+  }
 }
