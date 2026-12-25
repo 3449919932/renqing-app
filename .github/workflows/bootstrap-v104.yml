@@ -1,7 +1,9 @@
 name: bootstrap-v104
 
 on:
-  workflow_dispatch:
+  push:
+    paths:
+      - '.github/workflows/bootstrap-v104.yml'
 
 permissions:
   contents: write
