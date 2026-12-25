@@ -74,4 +74,116 @@ class NativeBridge {
       throw Exception('当前设备不支持拍照识别');
     }
   }
+
+  // ---------- 回礼提醒（本机通知） ----------
+  static Future<void> scheduleReminder({
+    required String id,
+    required String title,
+    required String body,
+    required DateTime at,
+  }) async {
+    try {
+      await _channel.invokeMethod<void>('scheduleReminder', <String, dynamic>{
+        'id': id,
+        'title': title,
+        'body': body,
+        'millis': at.millisecondsSinceEpoch,
+      });
+    } on MissingPluginException {
+      // 测试环境或旧原生端：忽略，不阻断记账
+    } catch (_) {}
+  }
+
+  static Future<void> cancelReminder(String id) async {
+    try {
+      await _channel.invokeMethod<void>('cancelReminder', <String, dynamic>{
+        'id': id,
+      });
+    } catch (_) {}
+  }
+
+  // ---------- 凭证照片 ----------
+  /// source: 'camera' 拍照，'gallery' 相册。返回压缩后的 JPEG base64；取消返回 null。
+  static Future<String?> pickPhoto({String source = 'camera'}) async {
+    try {
+      return await _channel.invokeMethod<String>('pickPhoto', <String, dynamic>{
+        'source': source,
+      });
+    } on PlatformException catch (e) {
+      throw Exception(e.message ?? '选择照片失败');
+    } on MissingPluginException {
+      throw Exception('当前设备不支持选择照片');
+    }
+  }
+
+  // ---------- 分享 ----------
+  static Future<void> shareText(String text, {String? subject}) async {
+    try {
+      await _channel.invokeMethod<void>('shareText', <String, dynamic>{
+        'text': text,
+        'subject': subject ?? '人情簿',
+      });
+    } on PlatformException catch (e) {
+      throw Exception(e.message ?? '分享失败');
+    } on MissingPluginException {
+      throw Exception('当前设备不支持分享');
+    }
+  }
+
+  /// 把文本写成文件后调用系统分享（CSV 用）。
+  static Future<void> shareFile({
+    required String fileName,
+    required String content,
+    String mime = 'text/csv',
+  }) async {
+    try {
+      await _channel.invokeMethod<void>('shareFile', <String, dynamic>{
+        'fileName': fileName,
+        'content': content,
+        'mime': mime,
+      });
+    } on PlatformException catch (e) {
+      throw Exception(e.message ?? '分享失败');
+    } on MissingPluginException {
+      throw Exception('当前设备不支持分享文件');
+    }
+  }
+
+  // ---------- 应用内更新 ----------
+  /// 安卓：下载 APK、校验 SHA-256 后拉起系统安装。
+  static Future<void> downloadAndInstall({
+    required String url,
+    String sha256 = '',
+    String fileName = 'renqing-update.apk',
+  }) async {
+    try {
+      await _channel.invokeMethod<void>('downloadAndInstall', <String, dynamic>{
+        'url': url,
+        'sha256': sha256,
+        'fileName': fileName,
+      });
+    } on PlatformException catch (e) {
+      throw Exception(e.message ?? '下载安装失败');
+    } on MissingPluginException {
+      throw Exception('当前设备不支持应用内安装');
+    }
+  }
+
+  /// iOS：尝试用 TrollStore 安装远程 IPA；打不开时用浏览器打开下载页。
+  static Future<String> installIosUpdate({
+    required String ipaUrl,
+    String pageUrl = '',
+  }) async {
+    try {
+      final r = await _channel.invokeMethod<String>(
+        'installIosUpdate',
+        <String, dynamic>{'ipaUrl': ipaUrl, 'pageUrl': pageUrl},
+      );
+      return r ?? 'ok';
+    } on PlatformException catch (e) {
+      throw Exception(e.message ?? '打开更新失败');
+    } on MissingPluginException {
+      throw Exception('当前设备不支持应用内更新');
+    }
+  }
 }
