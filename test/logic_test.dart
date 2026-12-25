@@ -274,16 +274,18 @@ void main() {
             headers: <String, String>{'content-type': 'application/json'},
           );
         }
-        if (request.method == 'PUT') {
+        if (request.method == 'PUT' || request.method == 'POST') {
           final body = jsonDecode(request.body) as Map<String, dynamic>;
           final ref = body['branch'] as String;
           final k = keyOf(path, ref);
-          if (shas.containsKey(k)) {
-            // 更新时要求带正确 sha
+          if (request.method == 'POST') {
+            // Gitee v5：POST 只能新建文件
+            if (shas.containsKey(k)) return http.Response('{"message":"file exists"}', 400);
+          } else {
+            // Gitee v5：PUT 只能更新已存在文件，且必须带正确 sha
+            if (!shas.containsKey(k)) return http.Response('{"message":"请求参数有误"}', 400);
             if (body['sha'] == null) return http.Response('{"message":"sha is required"}', 422);
             if (body['sha'] != shas[k]) return http.Response('{"message":"sha mismatch"}', 409);
-          } else if (body['sha'] != null) {
-            return http.Response('{"message":"file not exists"}', 404);
           }
           store[k] = utf8.decode(base64Decode(body['content'] as String));
           shas[k] = 'sha${++shaCounter}';

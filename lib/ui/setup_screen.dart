@@ -24,12 +24,13 @@ class _SetupScreenState extends State<SetupScreen> {
   AppRole _role = AppRole.admin;
   bool _busy = false;
   bool _showToken = false;
+  bool _keyAutoFilled = false;
   String? _error;
 
   @override
   void initState() {
     super.initState();
-    _ensureGeneratedKey();
+    _fillAutoKey();
   }
 
   @override
@@ -44,9 +45,62 @@ class _SetupScreenState extends State<SetupScreen> {
     super.dispose();
   }
 
-  void _ensureGeneratedKey() {
-    if (_syncKey.text.trim().isEmpty) {
-      _syncKey.text = CryptoService.generateSyncKey();
+  /// 只有管理员才自动生成新密钥；编辑成员/只读访客必须粘贴管理员给的同一串密钥。
+  void _fillAutoKey() {
+    _syncKey.text = CryptoService.generateSyncKey();
+    _keyAutoFilled = true;
+  }
+
+  List<String> _requiredFields(AppRole r) {
+    switch (r) {
+      case AppRole.admin:
+        return <String>[
+          '本机称呼',
+          'Gitee 仓库地址',
+          'Gitee 私人令牌（主账号）',
+          '同步密钥（点“生成”）',
+          '查看密码',
+          '编辑密码',
+          '回收站密码',
+        ];
+      case AppRole.member:
+        return <String>[
+          '本机称呼',
+          'Gitee 仓库地址',
+          'Gitee 私人令牌（编辑成员自己账号）',
+          '同步密钥（粘贴管理员给的）',
+          '查看密码',
+          '编辑密码',
+        ];
+      case AppRole.viewer:
+        return <String>[
+          '本机称呼',
+          'Gitee 仓库地址',
+          'Gitee 私人令牌（观察者账号）',
+          '同步密钥（粘贴管理员给的）',
+          '查看密码',
+        ];
+    }
+  }
+
+  String _tokenHelp() {
+    switch (_role) {
+      case AppRole.admin:
+        return '填你主账号的 Gitee 私人令牌（projects 权限即可）；只存本机，不会上传。';
+      case AppRole.member:
+        return '填编辑成员自己 Gitee 账号的私人令牌（projects 权限即可）；只存本机，不会上传。';
+      case AppRole.viewer:
+        return '填观察者（只读）账号的 Gitee 私人令牌（projects 权限即可）；只读账号不能写仓库。';
+    }
+  }
+
+  String _keyHelp() {
+    switch (_role) {
+      case AppRole.admin:
+        return '点右侧“生成”自动生成新密钥，再把整串密钥发给其他手机；所有手机必须完全一致。';
+      case AppRole.member:
+      case AppRole.viewer:
+        return '请点右侧“粘贴”，填入管理员发给你的那串同步密钥；不要自己点生成。';
     }
   }
 
@@ -70,6 +124,7 @@ class _SetupScreenState extends State<SetupScreen> {
       return;
     }
     _syncKey.text = text;
+    _keyAutoFilled = false;
     setState(() {});
   }
 
@@ -79,6 +134,10 @@ class _SetupScreenState extends State<SetupScreen> {
     setState(() => _error = null);
 
     final app = AppScope.of(context);
+    if (_nickname.text.trim().isEmpty) {
+      setState(() => _error = '请填写本机称呼，例如：爸爸 / 小明');
+      return;
+    }
     final parts = _parseRepo();
     if (parts == null) {
       setState(() => _error = '仓库地址填成 “用户名/仓库名”，例如 zhangsan/renqing-data（不用带 https://）');
@@ -181,8 +240,13 @@ class _SetupScreenState extends State<SetupScreen> {
                                 : () {
                                     setState(() {
                                       _role = r;
-                                      if (r == AppRole.admin && _syncKey.text.trim().isEmpty) {
-                                        _ensureGeneratedKey();
+                                      if (r == AppRole.admin) {
+                                        if (_syncKey.text.trim().isEmpty) _fillAutoKey();
+                                      } else if (_keyAutoFilled) {
+                                        // 新设备一开始默认「管理员」自动生成了密钥；
+                                        // 切到编辑成员/只读访客时清掉，避免误用陌生密钥。
+                                        _syncKey.clear();
+                                        _keyAutoFilled = false;
                                       }
                                     });
                                   },
@@ -222,7 +286,45 @@ class _SetupScreenState extends State<SetupScreen> {
                       }).toList(),
                     ),
 
-                    const FieldLabel('本机称呼'),
+                    Container(
+                      margin: const EdgeInsets.only(top: 2, bottom: 6),
+                      padding: const EdgeInsets.fromLTRB(14, 12, 14, 12),
+                      decoration: BoxDecoration(
+                        color: AppColors.card,
+                        borderRadius: BorderRadius.circular(16),
+                        border: Border.all(color: AppColors.border),
+                      ),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: <Widget>[
+                          Row(
+                            children: <Widget>[
+                              const Icon(Icons.checklist_rounded, size: 19, color: AppColors.red),
+                              const SizedBox(width: 6),
+                              Text('${_role.label}必须填写（共 ${_requiredFields(_role).length} 项）',
+                                  style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w800, color: AppColors.ink)),
+                            ],
+                          ),
+                          const SizedBox(height: 8),
+                          Wrap(
+                            spacing: 7,
+                            runSpacing: 7,
+                            children: _requiredFields(_role).map((f) {
+                              return Container(
+                                padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 5),
+                                decoration: BoxDecoration(
+                                  color: AppColors.redSoft,
+                                  borderRadius: BorderRadius.circular(9),
+                                ),
+                                child: Text(f, style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w700, color: AppColors.redDark)),
+                              );
+                            }).toList(),
+                          ),
+                        ],
+                      ),
+                    ),
+
+                    const FieldLabel('本机称呼（必填）'),
                     TextField(
                       controller: _nickname,
                       enabled: !_busy,
@@ -230,7 +332,7 @@ class _SetupScreenState extends State<SetupScreen> {
                       decoration: const InputDecoration(hintText: '例如：爸爸 / 小明（审核时会显示提交人）'),
                     ),
 
-                    const FieldLabel('Gitee 仓库地址'),
+                    const FieldLabel('Gitee 仓库地址（必填）'),
                     TextField(
                       controller: _repo,
                       enabled: !_busy,
@@ -240,7 +342,7 @@ class _SetupScreenState extends State<SetupScreen> {
                       decoration: const InputDecoration(hintText: '用户名/仓库名，例如 zhangsan/renqing-data'),
                     ),
 
-                    const FieldLabel('Gitee 私人令牌'),
+                    const FieldLabel('Gitee 私人令牌（必填）'),
                     TextField(
                       controller: _token,
                       enabled: !_busy,
@@ -256,15 +358,15 @@ class _SetupScreenState extends State<SetupScreen> {
                         ),
                       ),
                     ),
-                    const Padding(
-                      padding: EdgeInsets.only(top: 6, left: 2),
+                    Padding(
+                      padding: const EdgeInsets.only(top: 6, left: 2),
                       child: Text(
-                        '只读设备请填观察者账号的令牌；令牌只存本机，不会上传到任何地方。',
-                        style: TextStyle(fontSize: 13, color: AppColors.inkMuted, height: 1.4),
+                        _tokenHelp(),
+                        style: const TextStyle(fontSize: 13, color: AppColors.inkMuted, height: 1.4),
                       ),
                     ),
 
-                    const FieldLabel('同步密钥（多台手机要完全一致）'),
+                    const FieldLabel('同步密钥（必填，多台手机要完全一致）'),
                     Row(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: <Widget>[
@@ -276,7 +378,7 @@ class _SetupScreenState extends State<SetupScreen> {
                             enableSuggestions: false,
                             maxLines: 2,
                             minLines: 1,
-                            onChanged: (_) => setState(() {}),
+                            onChanged: (_) => setState(() => _keyAutoFilled = false),
                             style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w600, letterSpacing: 0.3),
                             decoration: const InputDecoration(hintText: '把管理员生成的同步密钥粘贴到这里'),
                           ),
@@ -284,21 +386,19 @@ class _SetupScreenState extends State<SetupScreen> {
                         const SizedBox(width: 8),
                         Column(
                           children: <Widget>[
-                            OutlinedButton(
-                              onPressed: _busy
-                                  ? null
-                                  : () {
-                                      setState(() => _syncKey.text = CryptoService.generateSyncKey());
-                                    },
-                              style: OutlinedButton.styleFrom(
-                                foregroundColor: AppColors.ink,
-                                side: const BorderSide(color: AppColors.border),
-                                padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 12),
-                                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+                            if (_role == AppRole.admin) ...<Widget>[
+                              OutlinedButton(
+                                onPressed: _busy ? null : () => setState(_fillAutoKey),
+                                style: OutlinedButton.styleFrom(
+                                  foregroundColor: AppColors.ink,
+                                  side: const BorderSide(color: AppColors.border),
+                                  padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 12),
+                                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+                                ),
+                                child: const Text('生成', style: TextStyle(fontSize: 15, fontWeight: FontWeight.w700)),
                               ),
-                              child: const Text('生成', style: TextStyle(fontSize: 15, fontWeight: FontWeight.w700)),
-                            ),
-                            const SizedBox(height: 8),
+                              const SizedBox(height: 8),
+                            ],
                             OutlinedButton(
                               onPressed: _busy ? null : _pasteKey,
                               style: OutlinedButton.styleFrom(
@@ -326,23 +426,23 @@ class _SetupScreenState extends State<SetupScreen> {
                         ],
                       ),
                     ),
-                    const Padding(
-                      padding: EdgeInsets.only(top: 4, left: 2),
+                    Padding(
+                      padding: const EdgeInsets.only(top: 4, left: 2),
                       child: Text(
-                        '· 管理员：点“生成”后，把整串密钥通过微信/当面发给其他手机粘贴。\n· 编辑成员/只读访客：直接粘贴管理员给的同一串密钥。每台设备核对指纹一致再保存。',
-                        style: TextStyle(fontSize: 13, color: AppColors.inkMuted, height: 1.5),
+                        '· ${_keyHelp()}\n· 每台设备核对“密钥指纹”一致再保存。',
+                        style: const TextStyle(fontSize: 13, color: AppColors.inkMuted, height: 1.5),
                       ),
                     ),
 
-                    const FieldLabel('查看密码（打开软件用）'),
+                    const FieldLabel('查看密码（必填，打开软件用）'),
                     PasswordField(controller: _viewPwd, hint: '至少 4 位，例如 2002', enabled: !_busy),
 
                     if (_role != AppRole.viewer) ...<Widget>[
-                      const FieldLabel('编辑密码（保存修改时用）'),
+                      const FieldLabel('编辑密码（必填，保存修改时用）'),
                       PasswordField(controller: _editPwd, hint: '至少 4 位，例如 1234', enabled: !_busy),
                     ],
                     if (_role == AppRole.admin) ...<Widget>[
-                      const FieldLabel('回收站密码（恢复/彻底删除时用）'),
+                      const FieldLabel('回收站密码（必填，恢复/彻底删除时用）'),
                       PasswordField(controller: _recyclePwd, hint: '至少 4 位', enabled: !_busy),
                     ],
 

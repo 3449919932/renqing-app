@@ -11,8 +11,9 @@ const List<String> kRelationOptions = <String>['亲戚', '朋友', '同事', '�
 class EditScreen extends StatefulWidget {
   final RecordModel? record;
   final bool isNew;
+  final bool defaultDone;
 
-  const EditScreen({super.key, this.record, this.isNew = false});
+  const EditScreen({super.key, this.record, this.isNew = false, this.defaultDone = false});
 
   @override
   State<EditScreen> createState() => _EditScreenState();
@@ -45,6 +46,10 @@ class _EditScreenState extends State<EditScreen> {
     _moneyBack = TextEditingController(text: r == null || r.moneyBack == 0 ? '' : centsToPlain(r.moneyBack));
     _backDate = TextEditingController(text: r?.backDate ?? '');
     _remark = TextEditingController(text: r?.remark ?? '');
+    if (widget.defaultDone && r == null) {
+      _event.text = '接收';
+      _backDate.text = todayYmd();
+    }
   }
 
   @override
@@ -289,7 +294,7 @@ class _EditScreenState extends State<EditScreen> {
         child: Column(
           children: <Widget>[
             AppTopBar(
-              title: _isNew ? '新增记录' : '编辑记录',
+              title: _isNew ? (widget.defaultDone ? '新增已回礼' : '新增记录') : '编辑记录',
               leading: BackTextButton(onTap: () => Navigator.of(context).pop()),
             ),
             Expanded(
@@ -310,6 +315,24 @@ class _EditScreenState extends State<EditScreen> {
                             Expanded(
                               child: Text('你是编辑成员：保存后会提交给管理员审核，审核通过才写入正式账本。',
                                   style: TextStyle(fontSize: 14, color: AppColors.amber, fontWeight: FontWeight.w700, height: 1.4)),
+                            ),
+                          ],
+                        ),
+                      ),
+
+                    if (_isNew && widget.defaultDone)
+                      Container(
+                        margin: const EdgeInsets.only(bottom: 6),
+                        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 11),
+                        decoration: BoxDecoration(color: AppColors.greenSoft, borderRadius: BorderRadius.circular(14)),
+                        child: const Row(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: <Widget>[
+                            Icon(Icons.info_outline, size: 19, color: AppColors.green),
+                            SizedBox(width: 8),
+                            Expanded(
+                              child: Text('从「已回礼」新增：填好“他给我”和“我给他”，只要我给他不少于他给我，保存后就会自动归到「已回礼」。',
+                                  style: TextStyle(fontSize: 14, color: AppColors.greenDark, fontWeight: FontWeight.w700, height: 1.4)),
                             ),
                           ],
                         ),

@@ -24,6 +24,13 @@ class DoneListScreen extends StatelessWidget {
             AppTopBar(
               title: '已回礼',
               leading: BackTextButton(onTap: () => Navigator.of(context).pop()),
+              trailing: canEdit
+                  ? IconButton(
+                      onPressed: () => _openAdd(context),
+                      tooltip: '新增记录',
+                      icon: const Icon(Icons.add_rounded, size: 32, color: AppColors.ink),
+                    )
+                  : null,
             ),
             Expanded(
               child: RefreshIndicator(
@@ -75,6 +82,10 @@ class DoneListScreen extends StatelessWidget {
 
   void _openEdit(BuildContext context, RecordModel r) {
     Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => EditScreen(record: r, isNew: false)));
+  }
+
+  void _openAdd(BuildContext context) {
+    Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => const EditScreen(isNew: true, defaultDone: true)));
   }
 }
 

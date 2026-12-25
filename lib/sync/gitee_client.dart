@@ -194,12 +194,18 @@ class GiteeClient {
       'branch': branch,
       if (sha != null && sha.isNotEmpty) 'sha': sha,
     };
-    // 默认用令牌所属账号提交；如给了 committer 则加上（Gitee 需要 name/email 成对）
-    final resp = await _send(() => _http.put(
-          uri,
-          headers: const <String, String>{'Content-Type': 'application/json; charset=utf-8'},
-          body: jsonEncode(body),
-        ));
+    // Gitee v5：新建文件用 POST，更新文件用 PUT（并带 sha）。
+    // 之前一律用 PUT，空仓库首次写 data/main.json 会被 Gitee 以 400「请求参数有误」拒绝。
+    final isCreate = sha == null || sha.isEmpty;
+    final headers = const <String, String>{'Content-Type': 'application/json; charset=utf-8'};
+    var resp = await _send(() => isCreate
+        ? _http.post(uri, headers: headers, body: jsonEncode(body))
+        : _http.put(uri, headers: headers, body: jsonEncode(body)));
+    // 空仓库可能还没生成分支，去掉 branch 再试一次（Gitee 会落到默认分支）
+    if (isCreate && resp.statusCode == 400 && branch.isNotEmpty) {
+      final retryBody = Map<String, dynamic>.from(body)..remove('branch');
+      resp = await _send(() => _http.post(uri, headers: headers, body: jsonEncode(retryBody)));
+    }
     if (resp.statusCode != 200 && resp.statusCode != 201) {
       _fail(resp.statusCode, utf8.decode(resp.bodyBytes, allowMalformed: true));
     }

@@ -376,3 +376,71 @@ class EmptyHint extends StatelessWidget {
     );
   }
 }
+/// 公共的编辑密码确认弹窗：保存修改/回礼前校验。
+Future<bool> askEditPasswordDialog(BuildContext context) async {
+  final app = AppScope.of(context);
+  final ctrl = TextEditingController();
+  String? err;
+  var checking = false;
+  final ok = await showDialog<bool>(
+    context: context,
+    barrierDismissible: false,
+    builder: (ctx) => StatefulBuilder(
+      builder: (ctx, setD) {
+        Future<void> confirm() async {
+          if (checking) return;
+          if (ctrl.text.isEmpty) {
+            setD(() => err = '请输入编辑密码');
+            return;
+          }
+          setD(() {
+            checking = true;
+            err = null;
+          });
+          final ok = await app.verifyPassword('edit', ctrl.text);
+          if (!ctx.mounted) return;
+          if (ok) {
+            Navigator.of(ctx).pop(true);
+          } else {
+            setD(() {
+              checking = false;
+              err = '编辑密码不正确';
+            });
+          }
+        }
+
+        return AlertDialog(
+          title: const Text('验证编辑密码', style: TextStyle(fontSize: 20, fontWeight: FontWeight.w800)),
+          content: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: <Widget>[
+              const Text('保存前，请输入编辑密码', style: TextStyle(fontSize: 16, color: AppColors.inkSub)),
+              const SizedBox(height: 14),
+              PasswordField(controller: ctrl, hint: '编辑密码', enabled: !checking, onSubmitted: (_) => confirm()),
+              if (err != null)
+                Padding(
+                  padding: const EdgeInsets.only(top: 10),
+                  child: Text(err!, style: const TextStyle(fontSize: 15, color: AppColors.red, fontWeight: FontWeight.w700)),
+                ),
+            ],
+          ),
+          actions: <Widget>[
+            TextButton(
+              onPressed: checking ? null : () => Navigator.of(ctx).pop(false),
+              child: const Text('取消', style: TextStyle(fontSize: 17, color: AppColors.inkSub)),
+            ),
+            TextButton(
+              onPressed: checking ? null : confirm,
+              child: checking
+                  ? const SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2.2, color: AppColors.red))
+                  : const Text('确认', style: TextStyle(fontSize: 17, fontWeight: FontWeight.w800, color: AppColors.red)),
+            ),
+          ],
+        );
+      },
+    ),
+  );
+  ctrl.dispose();
+  return ok == true;
+}

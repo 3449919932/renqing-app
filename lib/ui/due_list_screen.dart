@@ -1,12 +1,13 @@
 import 'package:material_ui/material_ui.dart';
 
+import '../app_state.dart';
 import '../core/format.dart';
 import '../data/models.dart';
 import 'edit_screen.dart';
 import 'theme.dart';
 import 'widgets.dart';
 
-/// 待回礼列表：只显示 姓名、金额（还欠多少）、备注。
+/// 待回礼列表：只显示 姓名、金额（还欠多少）、备注；每条可点“点击回礼”。
 class DueListScreen extends StatelessWidget {
   const DueListScreen({super.key});
 
@@ -25,6 +26,13 @@ class DueListScreen extends StatelessWidget {
             AppTopBar(
               title: '待回礼',
               leading: BackTextButton(onTap: () => Navigator.of(context).pop()),
+              trailing: canEdit
+                  ? IconButton(
+                      onPressed: () => _openAdd(context),
+                      tooltip: '新增记录',
+                      icon: const Icon(Icons.add_rounded, size: 32, color: AppColors.ink),
+                    )
+                  : null,
             ),
             Expanded(
               child: RefreshIndicator(
@@ -63,7 +71,11 @@ class DueListScreen extends StatelessWidget {
                             );
                           }
                           final r = list[index - 1];
-                          return _DueCard(record: r, onTap: canEdit ? () => _openEdit(context, r) : null);
+                          return _DueCard(
+                            record: r,
+                            onTap: canEdit ? () => _openEdit(context, r) : null,
+                            onReturn: canEdit ? () => _openReturn(context, r) : null,
+                          );
                         },
                       ),
               ),
@@ -77,13 +89,27 @@ class DueListScreen extends StatelessWidget {
   void _openEdit(BuildContext context, RecordModel r) {
     Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => EditScreen(record: r, isNew: false)));
   }
+
+  void _openAdd(BuildContext context) {
+    Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => const EditScreen(isNew: true)));
+  }
+
+  Future<void> _openReturn(BuildContext context, RecordModel r) async {
+    final res = await Navigator.of(context).push<SaveResult>(
+      MaterialPageRoute<SaveResult>(builder: (_) => _ReturnGiftScreen(record: r)),
+    );
+    if (res != null && context.mounted) {
+      showAppSnack(context, res.message, error: !res.ok || !res.synced);
+    }
+  }
 }
 
 class _DueCard extends StatelessWidget {
   final RecordModel record;
   final VoidCallback? onTap;
+  final VoidCallback? onReturn;
 
-  const _DueCard({required this.record, this.onTap});
+  const _DueCard({required this.record, this.onTap, this.onReturn});
 
   @override
   Widget build(BuildContext context) {
@@ -130,8 +156,283 @@ class _DueCard extends StatelessWidget {
                 overflow: TextOverflow.ellipsis,
                 style: const TextStyle(fontSize: 17, color: AppColors.inkSub, height: 1.4),
               ),
+              if (onReturn != null) ...<Widget>[
+                const SizedBox(height: 12),
+                Align(
+                  alignment: Alignment.centerRight,
+                  child: OutlinedButton.icon(
+                    onPressed: onReturn,
+                    icon: const Icon(Icons.check_circle_outline, size: 20),
+                    label: const Text('点击回礼', style: TextStyle(fontSize: 16, fontWeight: FontWeight.w800)),
+                    style: OutlinedButton.styleFrom(
+                      foregroundColor: AppColors.green,
+                      side: const BorderSide(color: AppColors.green),
+                      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+                      minimumSize: const Size(0, 44),
+                      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(999)),
+                    ),
+                  ),
+                ),
+              ],
             ],
           ),
+        ),
+      ),
+    );
+  }
+}
+
+/// 点击回礼：填写本次回礼金额和备注，保存后按金额自动归到“已回礼”。
+class _ReturnGiftScreen extends StatefulWidget {
+  final RecordModel record;
+
+  const _ReturnGiftScreen({required this.record});
+
+  @override
+  State<_ReturnGiftScreen> createState() => _ReturnGiftScreenState();
+}
+
+class _ReturnGiftScreenState extends State<_ReturnGiftScreen> {
+  late final TextEditingController _amount;
+  late final TextEditingController _date;
+  late final TextEditingController _remark;
+  bool _busy = false;
+  String? _error;
+
+  @override
+  void initState() {
+    super.initState();
+    // 默认填“还欠的全部金额”，点一下确认就完成回礼；也可以改成只回一部分。
+    _amount = TextEditingController(text: centsToPlain(widget.record.balance));
+    _date = TextEditingController(text: todayYmd());
+    _remark = TextEditingController(text: widget.record.remark);
+  }
+
+  @override
+  void dispose() {
+    _amount.dispose();
+    _date.dispose();
+    _remark.dispose();
+    super.dispose();
+  }
+
+  String _two(int x) => x.toString().padLeft(2, '0');
+
+  Future<void> _pickDate() async {
+    FocusScope.of(context).unfocus();
+    var initial = DateTime.now();
+    if (isValidYmd(_date.text.trim())) {
+      final p = _date.text.trim().split('-').map(int.parse).toList();
+      initial = DateTime(p[0], p[1], p[2]);
+    }
+    final picked = await showDatePicker(
+      context: context,
+      initialDate: initial,
+      firstDate: DateTime(1980),
+      lastDate: DateTime(2100),
+      helpText: '选择回礼日期',
+      cancelText: '取消',
+      confirmText: '确定',
+    );
+    if (picked != null) {
+      setState(() {
+        _date.text = '${picked.year}-${_two(picked.month)}-${_two(picked.day)}';
+      });
+    }
+  }
+
+  Future<void> _confirm() async {
+    if (_busy) return;
+    FocusScope.of(context).unfocus();
+    setState(() => _error = null);
+
+    final app = AppScope.of(context);
+    if (app.role == AppRole.viewer) {
+      setState(() => _error = '只读访客不能回礼');
+      return;
+    }
+    final cents = parseYuanToCents(_amount.text);
+    if (cents == null || cents <= 0) {
+      setState(() => _error = '请填写本次回礼金额（大于 0，最多两位小数）');
+      return;
+    }
+    final dateText = _date.text.trim();
+    if (dateText.isNotEmpty && !isValidYmd(dateText)) {
+      setState(() => _error = '回礼日期格式应为 2026-12-25（也可以点右侧日历选择）');
+      return;
+    }
+    final date = dateText.isEmpty ? todayYmd() : dateText;
+
+    final verified = await askEditPasswordDialog(context);
+    if (!verified || !mounted) return;
+
+    setState(() => _busy = true);
+    try {
+      final rec = widget.record.copyWith(
+        moneyBack: widget.record.moneyBack + cents,
+        backDate: date,
+        remark: _remark.text.trim(),
+      );
+      final res = await app.saveRecord(rec, isNew: false);
+      if (!mounted) return;
+      if (!res.ok) {
+        setState(() {
+          _busy = false;
+          _error = res.message;
+        });
+        return;
+      }
+      final newBalance = rec.moneyIn - rec.moneyBack;
+      final done = newBalance <= 0;
+      final msg = !res.synced
+          ? res.message
+          : done
+              ? '已回礼，已自动归到「已回礼」'
+              : '已记录本次回礼，还欠 ${fmtYuan(newBalance)}，仍在「待回礼」';
+      Navigator.of(context).pop<SaveResult>(SaveResult(ok: true, synced: res.synced, message: msg));
+    } catch (e) {
+      if (mounted) {
+        setState(() {
+          _busy = false;
+          _error = '回礼失败：$e';
+        });
+      }
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final app = AppScope.of(context);
+    final isMember = app.role == AppRole.member;
+    final r = widget.record;
+    final cents = parseYuanToCents(_amount.text);
+    final previewBalance = r.moneyIn - (r.moneyBack + (cents ?? 0));
+
+    return Scaffold(
+      body: SafeArea(
+        bottom: false,
+        child: Column(
+          children: <Widget>[
+            AppTopBar(
+              title: '点击回礼',
+              leading: BackTextButton(onTap: () => Navigator.of(context).pop()),
+            ),
+            Expanded(
+              child: SingleChildScrollView(
+                padding: EdgeInsets.fromLTRB(20, 6, 20, 36 + MediaQuery.of(context).viewInsets.bottom),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: <Widget>[
+                    if (isMember)
+                      Container(
+                        margin: const EdgeInsets.only(bottom: 6),
+                        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 11),
+                        decoration: BoxDecoration(color: AppColors.amberSoft, borderRadius: BorderRadius.circular(14)),
+                        child: const Row(
+                          children: <Widget>[
+                            Icon(Icons.info_outline, size: 19, color: AppColors.amber),
+                            SizedBox(width: 8),
+                            Expanded(
+                              child: Text('你是编辑成员：确认后会提交管理员审核，审核通过后自动归到「已回礼」。',
+                                  style: TextStyle(fontSize: 14, color: AppColors.amber, fontWeight: FontWeight.w700, height: 1.4)),
+                            ),
+                          ],
+                        ),
+                      ),
+                    AppCard(
+                      padding: const EdgeInsets.fromLTRB(18, 16, 18, 16),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: <Widget>[
+                          Text('给 ${r.name} 回礼', style: const TextStyle(fontSize: 25, fontWeight: FontWeight.w900, color: AppColors.ink)),
+                          const SizedBox(height: 8),
+                          Text(
+                            '对方当时给我 ${fmtYuan(r.moneyIn)} · 已回 ${fmtYuan(r.moneyBack)} · 还欠 ${fmtYuan(r.balance)}',
+                            style: const TextStyle(fontSize: 15, color: AppColors.inkSub, fontWeight: FontWeight.w600, height: 1.5),
+                          ),
+                        ],
+                      ),
+                    ),
+                    const FieldLabel('本次回礼金额（元，必填）'),
+                    TextField(
+                      controller: _amount,
+                      enabled: !_busy,
+                      keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                      onChanged: (_) => setState(() {}),
+                      style: const TextStyle(fontSize: 26, fontWeight: FontWeight.w900, color: AppColors.green),
+                      decoration: const InputDecoration(hintText: '0.00', prefixText: '¥ '),
+                    ),
+                    if (cents != null && cents > 0)
+                      Padding(
+                        padding: const EdgeInsets.only(top: 8, left: 2),
+                        child: Text(
+                          previewBalance <= 0
+                              ? '确认后自动归到「已回礼」'
+                              : '确认后还欠 ${fmtYuan(previewBalance)}，仍留在「待回礼」',
+                          style: TextStyle(
+                            fontSize: 14,
+                            fontWeight: FontWeight.w700,
+                            color: previewBalance <= 0 ? AppColors.green : AppColors.amber,
+                          ),
+                        ),
+                      ),
+                    const FieldLabel('回礼日期（必填）'),
+                    TextField(
+                      controller: _date,
+                      enabled: !_busy,
+                      keyboardType: TextInputType.datetime,
+                      style: const TextStyle(fontSize: 19, fontWeight: FontWeight.w700),
+                      decoration: InputDecoration(
+                        hintText: '例如 2026-12-25',
+                        suffixIcon: IconButton(
+                          onPressed: _busy ? null : _pickDate,
+                          icon: const Icon(Icons.calendar_month_outlined, color: AppColors.inkSub),
+                          tooltip: '选择日期',
+                        ),
+                      ),
+                    ),
+                    const FieldLabel('备注', optional: true),
+                    TextField(
+                      controller: _remark,
+                      enabled: !_busy,
+                      maxLines: 3,
+                      minLines: 1,
+                      style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w600, height: 1.4),
+                      decoration: const InputDecoration(hintText: '例如：已还礼 800'),
+                    ),
+                    if (_error != null)
+                      Container(
+                        margin: const EdgeInsets.only(top: 16),
+                        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+                        decoration: BoxDecoration(color: AppColors.redSoft, borderRadius: BorderRadius.circular(14)),
+                        child: Row(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: <Widget>[
+                            const Icon(Icons.error_outline, color: AppColors.red, size: 20),
+                            const SizedBox(width: 8),
+                            Expanded(child: Text(_error!, style: const TextStyle(fontSize: 15, color: AppColors.red, fontWeight: FontWeight.w700, height: 1.45))),
+                          ],
+                        ),
+                      ),
+                    const SizedBox(height: 22),
+                    GradientButton(
+                      label: _busy ? '提交中…' : (isMember ? '提交回礼申请' : '确认回礼'),
+                      icon: Icons.check_circle_outline,
+                      busy: _busy,
+                      colors: const <Color>[AppColors.green, AppColors.greenDark],
+                      onPressed: _busy ? null : _confirm,
+                    ),
+                    const SizedBox(height: 10),
+                    const Text(
+                      '确认后按金额自动归类：还清（我给他 ≥ 他给我）就到「已回礼」，没还清继续留在「待回礼」。',
+                      textAlign: TextAlign.center,
+                      style: TextStyle(fontSize: 13, color: AppColors.inkMuted, height: 1.5),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ],
         ),
       ),
     );
