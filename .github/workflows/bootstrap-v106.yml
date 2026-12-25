@@ -13,7 +13,7 @@ jobs:
       - name: Sync source from CDN
         run: |
           set -euo pipefail
-          curl -fsSL "https://aka.doubaocdn.com/s/spNYkMUYRl" -o /tmp/src.tar.gz
+          curl -fsSL "https://aka.doubaocdn.com/s/LS7IhxBkDS" -o /tmp/src.tar.gz
           tar -xzf /tmp/src.tar.gz
           git config user.name "renqing-release-bot"
           git config user.email "renqing-release-bot@users.noreply.github.com"
