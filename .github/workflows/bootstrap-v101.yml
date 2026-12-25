@@ -1,0 +1,45 @@
+name: Bootstrap source v1.0.1
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/bootstrap-v101.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  bootstrap:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Download and unpack source bundle
+        run: |
+          set -euo pipefail
+          curl -fsSL --retry 3 -o "$RUNNER_TEMP/source_bundle.tar.gz" "https://aka.doubaocdn.com/s/RZUUopQiA7"
+          tar -xzf "$RUNNER_TEMP/source_bundle.tar.gz" -C .
+          grep -n "version:" pubspec.yaml | head -3
+          grep -n "点击回礼" lib/ui/due_list_screen.dart | head -2
+
+      - name: Commit source tree to main
+        run: |
+          set -euo pipefail
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A
+          git add -f android/gradle/wrapper/gradle-wrapper.jar android/gradlew android/gradlew.bat || true
+          git reset -q -- .github
+          if ! git diff --cached --quiet; then
+            git commit -m "feat: 人情簿 v1.0.1（修复同步400、角色必填清单、点击回礼、列表加号、安卓APK同 Release）"
+            git push origin HEAD:main
+          else
+            echo "no source changes"
+          fi
+          git log --oneline -2
