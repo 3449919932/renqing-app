@@ -380,6 +380,59 @@ void main() {
       );
     });
 
+    test('仓库已有文件但本机 sha 为空时自动对齐 sha 重试', () async {
+      var remote = 'old-ciphertext';
+      var remoteSha = 'blob-old';
+      var putSawSha = '';
+      final mock = MockClient((request) async {
+        if (request.method == 'GET') {
+          return http.Response(
+            jsonEncode(<String, dynamic>{
+              'type': 'file',
+              'name': 'main.json',
+              'path': 'data/main.json',
+              'sha': remoteSha,
+              'content': base64Encode(utf8.encode(remote)),
+            }),
+            200,
+            headers: <String, String>{'content-type': 'application/json'},
+          );
+        }
+        final body = jsonDecode(request.body) as Map<String, dynamic>;
+        if (request.method == 'POST') {
+          // 真实 Gitee：文件已存在时 POST 返回 Blob SHA does not match
+          return http.Response('{"message":"Blob SHA does not match"}', 400, headers: <String, String>{'content-type': 'application/json; charset=utf-8'});
+        }
+        if (request.method == 'PUT') {
+          putSawSha = (body['sha'] ?? '').toString();
+          if (putSawSha != remoteSha) {
+            return http.Response('{"message":"Blob SHA does not match"}', 400, headers: <String, String>{'content-type': 'application/json; charset=utf-8'});
+          }
+          remote = utf8.decode(base64Decode(body['content'] as String));
+          remoteSha = 'blob-new';
+          return http.Response(
+            jsonEncode(<String, dynamic>{
+              'content': <String, dynamic>{'sha': remoteSha, 'path': 'data/main.json'},
+            }),
+            200,
+            headers: <String, String>{'content-type': 'application/json'},
+          );
+        }
+        return http.Response('{"message":"unexpected"}', 500);
+      });
+      final client = GiteeClient(owner: 'u', repo: 'r', token: 't', httpClient: mock);
+      final newSha = await client.putFile(
+        pathInRepo: 'data/main.json',
+        contentText: 'new-ciphertext',
+        message: 'update',
+        branch: 'master',
+        sha: null,
+      );
+      expect(putSawSha, 'blob-old');
+      expect(newSha, 'blob-new');
+      expect(remote, 'new-ciphertext');
+    });
+
     test('错误 key 无法解密', () async {
       final key = CryptoService.randomBytes(32);
       final otherKey = CryptoService.randomBytes(32);

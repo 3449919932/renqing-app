@@ -201,10 +201,24 @@ class GiteeClient {
     var resp = await _send(() => isCreate
         ? _http.post(uri, headers: headers, body: jsonEncode(body))
         : _http.put(uri, headers: headers, body: jsonEncode(body)));
-    // 空仓库可能还没生成分支，去掉 branch 再试一次（Gitee 会落到默认分支）
-    if (isCreate && resp.statusCode == 400 && branch.isNotEmpty) {
-      final retryBody = Map<String, dynamic>.from(body)..remove('branch');
-      resp = await _send(() => _http.post(uri, headers: headers, body: jsonEncode(retryBody)));
+    if (isCreate && (resp.statusCode == 400 || resp.statusCode == 409 || resp.statusCode == 422)) {
+      // 情况 A：仓库里其实已经有这个文件（例如本机 sha 丢失、旧版遗留），
+      // POST 新建会被 Gitee 拒绝并返回「Blob SHA does not match」。
+      // 此时先读出远端真实 sha，再按“更新文件”PUT 重试，自动对齐。
+      GiteeFile? existing;
+      try {
+        existing = await getFile(pathInRepo, ref: branch);
+      } catch (_) {
+        existing = null;
+      }
+      if (existing != null && existing.sha.isNotEmpty) {
+        final updateBody = Map<String, dynamic>.from(body)..['sha'] = existing.sha;
+        resp = await _send(() => _http.put(uri, headers: headers, body: jsonEncode(updateBody)));
+      } else if (resp.statusCode == 400 && branch.isNotEmpty) {
+        // 情况 B：空仓库可能还没生成分支，去掉 branch 再试一次（Gitee 会落到默认分支）
+        final retryBody = Map<String, dynamic>.from(body)..remove('branch');
+        resp = await _send(() => _http.post(uri, headers: headers, body: jsonEncode(retryBody)));
+      }
     }
     if (resp.statusCode != 200 && resp.statusCode != 201) {
       _fail(resp.statusCode, utf8.decode(resp.bodyBytes, allowMalformed: true));
