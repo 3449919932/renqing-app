@@ -17,7 +17,7 @@ env:
 
 jobs:
   bootstrap-build:
-    runs-on: macos-latest
+    runs-on: macos-15-intel
     timeout-minutes: 75
     steps:
       - name: Checkout
