@@ -1,6 +1,11 @@
 name: Bootstrap source and build iOS IPA
 
 on:
+  push:
+    branches:
+      - main
+    paths:
+      - '.github/workflows/bootstrap-build.yml'
   workflow_dispatch:
 
 permissions:
