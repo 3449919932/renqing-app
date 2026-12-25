@@ -96,6 +96,8 @@ jobs:
       - run: flutter pub get
       - run: flutter analyze --no-fatal-infos
       - run: flutter test
+      - name: Restore Android signing key
+        run: base64 -d android/app/renqing-signing.jks.b64 > android/app/renqing-signing.jks
       - name: Build Android APK (release)
         run: flutter build apk --release --target-platform android-arm64,android-arm
       - name: Name APK with version and checksum
