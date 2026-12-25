@@ -61,6 +61,7 @@ class _SetupScreenState extends State<SetupScreen> {
           'Gitee 私人令牌（编辑成员账号）',
           '同步密钥（粘贴管理员给的）',
           '编辑密码（管理员给的）',
+          '回收站密码（管理员给的，用于退出账号）',
         ];
       case AppRole.viewer:
         return <String>[
@@ -68,6 +69,7 @@ class _SetupScreenState extends State<SetupScreen> {
           'Gitee 仓库地址',
           'Gitee 私人令牌（观察者账号）',
           '同步密钥（粘贴管理员给的）',
+          '回收站密码（管理员给的，用于退出账号）',
         ];
       case null:
         return <String>[];
@@ -223,8 +225,12 @@ class _SetupScreenState extends State<SetupScreen> {
       setState(() => _error = '请填写编辑密码（至少 4 位）');
       return;
     }
-    if (role == AppRole.admin && _recyclePwd.text.length < 4) {
-      setState(() => _error = '请设置回收站密码（至少 4 位）');
+    if (_recyclePwd.text.length < 4) {
+      setState(
+        () => _error = role == AppRole.admin
+            ? '请设置回收站密码（至少 4 位）'
+            : '请填写管理员给的回收站密码（至少 4 位）',
+      );
       return;
     }
 
@@ -238,7 +244,7 @@ class _SetupScreenState extends State<SetupScreen> {
         giteeToken: _token.text,
         syncKeyRaw: _syncKey.text,
         editPassword: role == AppRole.viewer ? '' : _editPwd.text,
-        recyclePassword: role == AppRole.admin ? _recyclePwd.text : '',
+        recyclePassword: _recyclePwd.text,
       );
       if (!mounted) return;
       if (err != null) {
@@ -657,10 +663,10 @@ class _SetupScreenState extends State<SetupScreen> {
                         hint: '你自己设定，至少 4 位；告诉编辑成员',
                         enabled: !_busy,
                       ),
-                      const FieldLabel('回收站密码（管理员设置，必填）'),
+                      const FieldLabel('回收站密码（必填，退出账号也用它）'),
                       PasswordField(
                         controller: _recyclePwd,
-                        hint: '只有管理员用，至少 4 位',
+                        hint: '至少 4 位；回收站和退出账号共用，告诉家人',
                         enabled: !_busy,
                       ),
                     ] else if (role == AppRole.member) ...<Widget>[
@@ -668,6 +674,19 @@ class _SetupScreenState extends State<SetupScreen> {
                       PasswordField(
                         controller: _editPwd,
                         hint: '输入管理员告诉你的编辑密码，不是自己新设',
+                        enabled: !_busy,
+                      ),
+                      const FieldLabel('回收站密码（管理员给你的，必填）'),
+                      PasswordField(
+                        controller: _recyclePwd,
+                        hint: '和管理员的回收站密码一样，用于退出账号；问管理员要',
+                        enabled: !_busy,
+                      ),
+                    ] else if (role == AppRole.viewer) ...<Widget>[
+                      const FieldLabel('回收站密码（管理员给你的，必填）'),
+                      PasswordField(
+                        controller: _recyclePwd,
+                        hint: '用于退出账号，防止误点；问管理员要',
                         enabled: !_busy,
                       ),
                     ],

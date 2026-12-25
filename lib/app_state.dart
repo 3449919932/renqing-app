@@ -145,15 +145,13 @@ class AppState extends ChangeNotifier {
     if (kb == null) return '同步密钥格式不正确：应为 44 位左右的 base64 文本（管理员点“生成”即可）';
     if (role != AppRole.viewer && editPassword.length < 4)
       return '请填写管理员给的编辑密码（至少 4 位）';
-    if (role == AppRole.admin && recyclePassword.length < 4)
-      return '回收站密码至少 4 位';
+    if (recyclePassword.length < 4)
+      return role == AppRole.admin ? '回收站密码至少 4 位' : '请填写管理员给的回收站密码（至少 4 位）';
 
     final editHash = role == AppRole.viewer
         ? null
         : await PasswordHasher.hash(editPassword);
-    final recycleHash = role == AppRole.admin
-        ? await PasswordHasher.hash(recyclePassword)
-        : null;
+    final recycleHash = await PasswordHasher.hash(recyclePassword);
 
     final cfg = AppConfig(
       role: role,
@@ -217,6 +215,22 @@ class AppState extends ChangeNotifier {
     final hash = kind == 'edit' ? cfg.editHash : cfg.recycleHash;
     if (hash == null || hash.isEmpty) return false;
     return PasswordHasher.verify(password, hash);
+  }
+
+  /// 退出账号是否已有可验证的密码（新版所有角色都有回收站密码；旧版成员可用编辑密码）。
+  bool get hasLogoutPassword =>
+      ((config?.recycleHash ?? '').isNotEmpty) ||
+      ((config?.editHash ?? '').isNotEmpty);
+
+  /// 退出账号必须输入回收站密码；旧版非管理员没有回收站哈希时，成员退回编辑密码。
+  Future<bool> verifyLogoutPassword(String password) async {
+    final cfg = config;
+    if (cfg == null) return false;
+    final h = (cfg.recycleHash ?? '').isNotEmpty
+        ? cfg.recycleHash
+        : cfg.editHash;
+    if (h == null || h.isEmpty) return false;
+    return PasswordHasher.verify(password, h);
   }
 
   Future<String?> changePassword(

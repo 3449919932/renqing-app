@@ -6,6 +6,7 @@ import '../core/native_bridge.dart';
 import '../data/models.dart';
 import '../domain/ledger.dart';
 import 'edit_screen.dart';
+import 'listen_names_screen.dart';
 import 'person_avatar.dart';
 import 'person_search_bar.dart';
 import 'theme.dart';
@@ -20,7 +21,14 @@ class DueListScreen extends StatefulWidget {
 }
 
 class _DueListScreenState extends State<DueListScreen> {
+  final TextEditingController _searchCtrl = TextEditingController();
   String _query = '';
+
+  @override
+  void dispose() {
+    _searchCtrl.dispose();
+    super.dispose();
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -53,7 +61,9 @@ class _DueListScreenState extends State<DueListScreen> {
             ),
             if (all.isNotEmpty)
               PersonSearchBar(
+                controller: _searchCtrl,
                 onChanged: (value) => setState(() => _query = value),
+                onListenNames: () => _openListenNames(),
               ),
             Expanded(
               child: RefreshIndicator(
@@ -77,7 +87,7 @@ class _DueListScreenState extends State<DueListScreen> {
                             EmptyHint(
                               icon: Icons.search_off_rounded,
                               title: '没有找到“$query”',
-                              subtitle: '换个名字试试，或点上面的话筒直接说名字',
+                              subtitle: '换个名字试试，或点“听名字找人”让软件念给您听',
                             )
                           else
                             const EmptyHint(
@@ -127,6 +137,22 @@ class _DueListScreenState extends State<DueListScreen> {
         ),
       ),
     );
+  }
+
+  Future<void> _openListenNames() async {
+    final all = AppScope.of(context).dueRecords;
+    final picked = await showListenNamesScreen(
+      context,
+      records: all,
+      done: false,
+    );
+    if (!mounted || picked == null) return;
+    final q = picked.name.trim().isEmpty
+        ? picked.event.trim()
+        : picked.name.trim();
+    _searchCtrl.text = q;
+    _searchCtrl.selection = TextSelection.collapsed(offset: q.length);
+    setState(() => _query = q);
   }
 
   void _openEdit(BuildContext context, RecordModel r) {

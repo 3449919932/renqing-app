@@ -5,14 +5,18 @@ import 'theme.dart';
 import 'widgets.dart';
 
 /// 待回礼 / 已回礼列表顶部的大字搜索栏：可直接输入姓名、事由或备注，
-/// 也可以点右侧麦克风直接说名字（方便不太会打字的老人）。
+/// 也可以点右侧麦克风直接说名字；如果手机没有语音识别，还能点“听名字找人”。
 class PersonSearchBar extends StatefulWidget {
+  final TextEditingController controller;
   final ValueChanged<String> onChanged;
+  final VoidCallback? onListenNames;
   final String hintText;
 
   const PersonSearchBar({
     super.key,
+    required this.controller,
     required this.onChanged,
+    this.onListenNames,
     this.hintText = '搜索姓名、事由或备注',
   });
 
@@ -21,23 +25,39 @@ class PersonSearchBar extends StatefulWidget {
 }
 
 class _PersonSearchBarState extends State<PersonSearchBar> {
-  final TextEditingController _ctrl = TextEditingController();
   bool _listening = false;
 
   @override
+  void initState() {
+    super.initState();
+    widget.controller.addListener(_onControllerChanged);
+  }
+
+  @override
+  void didUpdateWidget(covariant PersonSearchBar oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.controller != widget.controller) {
+      oldWidget.controller.removeListener(_onControllerChanged);
+      widget.controller.addListener(_onControllerChanged);
+    }
+  }
+
+  @override
   void dispose() {
-    _ctrl.dispose();
+    widget.controller.removeListener(_onControllerChanged);
     super.dispose();
   }
 
+  void _onControllerChanged() {
+    if (mounted) setState(() {});
+  }
+
   void _onTextChanged(String value) {
-    setState(() {});
     widget.onChanged(value);
   }
 
   void _clear() {
-    _ctrl.clear();
-    setState(() {});
+    widget.controller.clear();
     widget.onChanged('');
   }
 
@@ -46,22 +66,28 @@ class _PersonSearchBarState extends State<PersonSearchBar> {
     FocusScope.of(context).unfocus();
     setState(() => _listening = true);
     try {
-      final text = (await NativeBridge.voiceSearch())?.trim() ?? '';
+      final raw = await NativeBridge.voiceSearch();
       if (!mounted) return;
+      if (raw == null) return; // 被朗读/退出等操作打断，不提示
+      final text = raw.trim();
       if (text.isNotEmpty) {
-        _ctrl.text = text;
-        _ctrl.selection = TextSelection.collapsed(offset: text.length);
+        widget.controller.text = text;
+        widget.controller.selection = TextSelection.collapsed(
+          offset: text.length,
+        );
         widget.onChanged(text);
       } else {
         showAppSnack(context, '没有听清，请再点一下麦克风说姓名，或直接输入', error: true);
       }
     } catch (e) {
-      if (mounted) {
-        showAppSnack(
-          context,
-          '语音搜索不可用：${NativeBridge.friendlyError(e)}',
-          error: true,
-        );
+      if (!mounted) return;
+      final msg = NativeBridge.friendlyError(e);
+      final noSpeech = msg.contains('没有可用的语音识别') || msg.contains('不支持语音搜索');
+      if (noSpeech && widget.onListenNames != null) {
+        showAppSnack(context, '这台手机没有语音识别，改成念名字给您听');
+        widget.onListenNames!();
+      } else {
+        showAppSnack(context, '语音搜索不可用：$msg', error: true);
       }
     } finally {
       if (mounted) setState(() => _listening = false);
@@ -87,7 +113,7 @@ class _PersonSearchBarState extends State<PersonSearchBar> {
                   ),
                   alignment: Alignment.center,
                   child: TextField(
-                    controller: _ctrl,
+                    controller: widget.controller,
                     onChanged: _onTextChanged,
                     textInputAction: TextInputAction.search,
                     onSubmitted: (_) => FocusScope.of(context).unfocus(),
@@ -115,7 +141,7 @@ class _PersonSearchBarState extends State<PersonSearchBar> {
                         minWidth: 48,
                         minHeight: 48,
                       ),
-                      suffixIcon: _ctrl.text.isEmpty
+                      suffixIcon: widget.controller.text.isEmpty
                           ? null
                           : IconButton(
                               onPressed: _clear,
@@ -158,17 +184,45 @@ class _PersonSearchBarState extends State<PersonSearchBar> {
               ),
             ],
           ),
-          const SizedBox(height: 6),
-          Padding(
-            padding: const EdgeInsets.only(left: 4),
-            child: Text(
-              _listening ? '正在听，请说出姓名…' : '不认识字？点右边话筒，说出名字也能找',
-              style: TextStyle(
-                fontSize: 14,
-                fontWeight: FontWeight.w700,
-                color: _listening ? AppColors.green : AppColors.inkSub,
+          const SizedBox(height: 4),
+          Row(
+            children: <Widget>[
+              Expanded(
+                child: Padding(
+                  padding: const EdgeInsets.only(left: 4),
+                  child: Text(
+                    _listening ? '正在听，请说出姓名…' : '不认识字？点话筒说名字',
+                    style: TextStyle(
+                      fontSize: 14,
+                      fontWeight: FontWeight.w700,
+                      color: _listening ? AppColors.green : AppColors.inkSub,
+                    ),
+                  ),
+                ),
               ),
-            ),
+              if (widget.onListenNames != null)
+                TextButton.icon(
+                  onPressed: widget.onListenNames,
+                  icon: const Icon(
+                    Icons.volume_up_rounded,
+                    size: 20,
+                    color: AppColors.green,
+                  ),
+                  label: const Text(
+                    '听名字找人',
+                    style: TextStyle(
+                      fontSize: 16,
+                      fontWeight: FontWeight.w900,
+                      color: AppColors.green,
+                    ),
+                  ),
+                  style: TextButton.styleFrom(
+                    padding: const EdgeInsets.symmetric(horizontal: 8),
+                    minimumSize: const Size(0, 38),
+                    tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                  ),
+                ),
+            ],
           ),
         ],
       ),

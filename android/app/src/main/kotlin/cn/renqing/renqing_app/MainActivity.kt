@@ -116,6 +116,10 @@ class MainActivity : FlutterActivity() {
                     val source = call.argument<String>("source") ?: "camera"
                     startRecognize(source, result)
                 }
+                "stopSpeak" -> {
+                    tts?.stop()
+                    result.success(null)
+                }
                 "voiceSearch" -> {
                     startVoiceSearch(result)
                 }

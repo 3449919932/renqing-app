@@ -16,6 +16,9 @@ import Vision
   private var speechRequest: SFSpeechAudioBufferRecognitionRequest?
   private var speechTask: SFSpeechRecognitionTask?
   private var speechTapInstalled = false
+  private var speechLatestText = ""
+  private var speechSilenceTimer: Timer?
+  private var speechTimeoutTimer: Timer?
   private var voiceResult: FlutterResult?
 
   override func application(
@@ -46,6 +49,10 @@ import Vision
       case "recognizeText":
         let source = (args?["source"] as? String) ?? "camera"
         self.pickAndRecognize(source: source, result: result)
+      case "stopSpeak":
+        self.synthesizer.stopSpeaking(at: .immediate)
+        self.abortVoiceRecognitionSilently()
+        result(nil)
       case "voiceSearch":
         self.startVoiceSearch(result: result)
       case "exitApp":
@@ -62,11 +69,22 @@ import Vision
   private func speak(_ text: String) {
     let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
     if trimmed.isEmpty { return }
+    // 如果语音搜索还占着麦克风/音频会话，先结束并恢复播放模式，避免朗读没有声音
+    if voiceResult != nil {
+      abortVoiceRecognitionSilently()
+    }
+    configurePlaybackAudio()
     synthesizer.stopSpeaking(at: .immediate)
     let utterance = AVSpeechUtterance(string: trimmed)
     utterance.voice = AVSpeechSynthesisVoice(language: "zh-CN")
     utterance.rate = AVSpeechUtteranceDefaultSpeechRate * 0.9
     synthesizer.speak(utterance)
+  }
+
+  private func configurePlaybackAudio() {
+    let session = AVAudioSession.sharedInstance()
+    try? session.setCategory(.playback, mode: .spokenAudio, options: [.duckOthers])
+    try? session.setActive(true)
   }
 
   private func startVoiceSearch(result: @escaping FlutterResult) {
@@ -77,13 +95,14 @@ import Vision
     voiceResult = result
     SFSpeechRecognizer.requestAuthorization { [weak self] status in
       DispatchQueue.main.async {
-        guard let self = self else { return }
+        guard let self = self, self.voiceResult != nil else { return }
         guard status == .authorized else {
           self.finishVoice(nil, error: "没有语音识别权限，请到系统设置允许人情簿使用语音识别")
           return
         }
         AVAudioSession.sharedInstance().requestRecordPermission { granted in
           DispatchQueue.main.async {
+            guard let self = self, self.voiceResult != nil else { return }
             guard granted else {
               self.finishVoice(nil, error: "没有麦克风权限，请到系统设置允许人情簿使用麦克风")
               return
@@ -96,6 +115,7 @@ import Vision
   }
 
   private func beginVoiceRecognition() {
+    guard voiceResult != nil else { return }
     guard
       let recognizer = SFSpeechRecognizer(locale: Locale(identifier: "zh-CN")),
       recognizer.isAvailable
@@ -104,9 +124,13 @@ import Vision
       return
     }
     speechRecognizer = recognizer
+    speechLatestText = ""
     let request = SFSpeechAudioBufferRecognitionRequest()
-    request.shouldReportPartialResults = false
+    request.shouldReportPartialResults = true
     request.taskHint = .search
+    if recognizer.supportsOnDeviceRecognition {
+      request.requiresOnDeviceRecognition = true
+    }
     speechRequest = request
 
     let inputNode = speechAudioEngine.inputNode
@@ -127,24 +151,68 @@ import Vision
       return
     }
 
+    // 最长等 7 秒；期间只要听到文字，就在停顿 1.3 秒后自动结束，避免一直转圈
+    speechTimeoutTimer?.invalidate()
+    speechTimeoutTimer = Timer.scheduledTimer(withTimeInterval: 7.0, repeats: false) { [weak self] _ in
+      DispatchQueue.main.async {
+        guard let self = self else { return }
+        if !self.speechLatestText.isEmpty {
+          self.finishVoice(self.speechLatestText, error: nil)
+        } else {
+          self.finishVoice(nil, error: "没有听到声音，请再试一次或直接输入姓名")
+        }
+      }
+    }
+
     speechTask = recognizer.recognitionTask(with: request) { [weak self] result, error in
       DispatchQueue.main.async {
         guard let self = self else { return }
-        if let result = result, result.isFinal {
-          self.finishVoice(result.bestTranscription.formattedString, error: nil)
+        if let result = result {
+          let text = result.bestTranscription.formattedString
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+          if !text.isEmpty {
+            self.speechLatestText = text
+            self.scheduleSilenceFinish()
+          }
+          if result.isFinal {
+            if text.isEmpty {
+              self.finishVoice(nil, error: "没有听清，请再试一次或直接输入姓名")
+            } else {
+              self.finishVoice(text, error: nil)
+            }
+          }
         } else if error != nil {
-          self.finishVoice(nil, error: "没有听清，请再试一次或手动输入姓名")
+          if !self.speechLatestText.isEmpty {
+            self.finishVoice(self.speechLatestText, error: nil)
+          } else {
+            self.finishVoice(nil, error: "没有听清，请再试一次或直接输入姓名")
+          }
         }
       }
     }
   }
 
-  private func finishVoice(_ text: String?, error: String?) {
+  private func scheduleSilenceFinish() {
+    speechSilenceTimer?.invalidate()
+    speechSilenceTimer = Timer.scheduledTimer(withTimeInterval: 1.3, repeats: false) { [weak self] _ in
+      DispatchQueue.main.async {
+        guard let self = self, !self.speechLatestText.isEmpty else { return }
+        self.finishVoice(self.speechLatestText, error: nil)
+      }
+    }
+  }
+
+  private func cleanupVoice() {
+    speechSilenceTimer?.invalidate()
+    speechSilenceTimer = nil
+    speechTimeoutTimer?.invalidate()
+    speechTimeoutTimer = nil
     speechTask?.cancel()
     speechTask = nil
     speechRequest?.endAudio()
     speechRequest = nil
     speechRecognizer = nil
+    speechLatestText = ""
     if speechAudioEngine.isRunning {
       speechAudioEngine.stop()
     }
@@ -152,7 +220,20 @@ import Vision
       speechAudioEngine.inputNode.removeTap(onBus: 0)
       speechTapInstalled = false
     }
-    try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
+    let session = AVAudioSession.sharedInstance()
+    try? session.setActive(false, options: .notifyOthersOnDeactivation)
+    try? session.setCategory(.playback, mode: .spokenAudio, options: [.duckOthers])
+  }
+
+  private func abortVoiceRecognitionSilently() {
+    cleanupVoice()
+    guard let result = voiceResult else { return }
+    voiceResult = nil
+    result(nil)
+  }
+
+  private func finishVoice(_ text: String?, error: String?) {
+    cleanupVoice()
     guard let result = voiceResult else { return }
     voiceResult = nil
     if let error = error {

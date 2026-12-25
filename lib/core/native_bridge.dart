@@ -19,6 +19,13 @@ class NativeBridge {
     }
   }
 
+  /// 立即停止正在朗读的内容。
+  static Future<void> stopSpeak() async {
+    try {
+      await _channel.invokeMethod<void>('stopSpeak');
+    } catch (_) {}
+  }
+
   /// 把异常整理成适合直接显示给用户的一句话。
   static String friendlyError(Object e) {
     var s = e.toString();

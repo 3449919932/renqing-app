@@ -155,6 +155,121 @@ class _SettingsScreenState extends State<SettingsScreen> {
     await NativeBridge.exitApp();
   }
 
+  Future<void> _logoutAccount() async {
+    final app = AppScope.of(context);
+    if (!app.hasLogoutPassword) {
+      showAppSnack(context, '这台手机是旧版配置，还没有设置退出密码；请先“重置本机配置”再重新配置', error: true);
+      return;
+    }
+    final pwdC = TextEditingController();
+    String? err;
+    var busy = false;
+    final done = await showDialog<bool>(
+      context: context,
+      barrierDismissible: false,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setD) {
+          Future<void> submit() async {
+            if (busy) return;
+            if (pwdC.text.isEmpty) {
+              setD(() => err = '请输入回收站密码');
+              return;
+            }
+            setD(() {
+              busy = true;
+              err = null;
+            });
+            final ok = await app.verifyLogoutPassword(pwdC.text);
+            if (!ctx.mounted) return;
+            if (!ok) {
+              setD(() {
+                busy = false;
+                err = '回收站密码不正确';
+              });
+              return;
+            }
+            Navigator.of(ctx).pop(true);
+          }
+
+          final dirty = app.cache?.dirty ?? false;
+          return AlertDialog(
+            title: const Text(
+              '退出账号？',
+              style: TextStyle(fontSize: 20, fontWeight: FontWeight.w800),
+            ),
+            content: SingleChildScrollView(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: <Widget>[
+                  Text(
+                    dirty
+                        ? '注意：本机还有没同步的修改，退出后会丢失。\n\n退出后回到首次配置页，清除本机令牌、同步密钥和缓存；Gitee 仓库里的账本不会被删除。\n\n请输入回收站密码确认：'
+                        : '退出后回到首次配置页，清除本机令牌、同步密钥和缓存；Gitee 仓库里的账本不会被删除。\n\n请输入回收站密码确认：',
+                    style: const TextStyle(fontSize: 16, height: 1.5),
+                  ),
+                  const SizedBox(height: 12),
+                  PasswordField(
+                    controller: pwdC,
+                    hint: '回收站密码',
+                    enabled: !busy,
+                    onSubmitted: (_) => submit(),
+                  ),
+                  if (err != null)
+                    Padding(
+                      padding: const EdgeInsets.only(top: 10),
+                      child: Text(
+                        err!,
+                        style: const TextStyle(
+                          fontSize: 15,
+                          color: AppColors.red,
+                          fontWeight: FontWeight.w700,
+                        ),
+                      ),
+                    ),
+                ],
+              ),
+            ),
+            actions: <Widget>[
+              TextButton(
+                onPressed: busy ? null : () => Navigator.of(ctx).pop(false),
+                child: const Text(
+                  '取消',
+                  style: TextStyle(fontSize: 17, color: AppColors.inkSub),
+                ),
+              ),
+              TextButton(
+                onPressed: busy ? null : submit,
+                child: busy
+                    ? const SizedBox(
+                        width: 18,
+                        height: 18,
+                        child: CircularProgressIndicator(
+                          strokeWidth: 2.2,
+                          color: AppColors.red,
+                        ),
+                      )
+                    : const Text(
+                        '确认退出',
+                        style: TextStyle(
+                          fontSize: 17,
+                          fontWeight: FontWeight.w800,
+                          color: AppColors.red,
+                        ),
+                      ),
+              ),
+            ],
+          );
+        },
+      ),
+    );
+    pwdC.dispose();
+    if (done == true && mounted) {
+      Navigator.of(context).popUntil((r) => r.isFirst);
+      await app.resetLocal();
+    }
+  }
+
   Future<void> _reset() async {
     final app = AppScope.of(context);
     final ok = await showConfirmDialog(
@@ -207,7 +322,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                         _InfoRow(label: '仓库', value: cfg?.repoFull ?? ''),
                         _InfoRow(label: '正式分支', value: branch),
                         _InfoRow(label: '同步密钥指纹', value: fp),
-                        _InfoRow(label: '软件版本', value: '1.0.4', last: true),
+                        _InfoRow(label: '软件版本', value: '1.0.5', last: true),
                       ],
                     ),
                   ),
@@ -316,6 +431,13 @@ class _SettingsScreenState extends State<SettingsScreen> {
                           title: '退出人情簿',
                           subtitle: '关闭软件，不删除任何账目',
                           onTap: _exitApp,
+                        ),
+                        _Tile(
+                          icon: Icons.logout_rounded,
+                          title: '退出账号',
+                          subtitle: '回到首次配置页，需要输入回收站密码',
+                          titleColor: AppColors.red,
+                          onTap: _logoutAccount,
                         ),
                         _Tile(
                           icon: Icons.restart_alt,

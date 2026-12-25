@@ -5,6 +5,7 @@ import '../core/native_bridge.dart';
 import '../data/models.dart';
 import '../domain/ledger.dart';
 import 'edit_screen.dart';
+import 'listen_names_screen.dart';
 import 'person_avatar.dart';
 import 'person_search_bar.dart';
 import 'theme.dart';
@@ -19,7 +20,14 @@ class DoneListScreen extends StatefulWidget {
 }
 
 class _DoneListScreenState extends State<DoneListScreen> {
+  final TextEditingController _searchCtrl = TextEditingController();
   String _query = '';
+
+  @override
+  void dispose() {
+    _searchCtrl.dispose();
+    super.dispose();
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -51,7 +59,9 @@ class _DoneListScreenState extends State<DoneListScreen> {
             ),
             if (all.isNotEmpty)
               PersonSearchBar(
+                controller: _searchCtrl,
                 onChanged: (value) => setState(() => _query = value),
+                onListenNames: () => _openListenNames(),
               ),
             Expanded(
               child: RefreshIndicator(
@@ -75,7 +85,7 @@ class _DoneListScreenState extends State<DoneListScreen> {
                             EmptyHint(
                               icon: Icons.search_off_rounded,
                               title: '没有找到“$query”',
-                              subtitle: '换个名字或事由试试，或点上面的话筒直接说名字',
+                              subtitle: '换个名字或事由试试，或点“听名字找人”让软件念给您听',
                             )
                           else
                             const EmptyHint(
@@ -124,6 +134,22 @@ class _DoneListScreenState extends State<DoneListScreen> {
     );
   }
 
+  Future<void> _openListenNames() async {
+    final all = AppScope.of(context).doneRecords;
+    final picked = await showListenNamesScreen(
+      context,
+      records: all,
+      done: true,
+    );
+    if (!mounted || picked == null) return;
+    final q = picked.name.trim().isEmpty
+        ? picked.event.trim()
+        : picked.name.trim();
+    _searchCtrl.text = q;
+    _searchCtrl.selection = TextSelection.collapsed(offset: q.length);
+    setState(() => _query = q);
+  }
+
   void _openEdit(BuildContext context, RecordModel r) {
     Navigator.of(context).push(
       MaterialPageRoute<void>(
@@ -165,7 +191,9 @@ class _DoneCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final name = record.name.trim();
     final event = record.event.trim().isEmpty ? '礼金' : record.event.trim();
+    final title = name.isEmpty ? event : name;
     return Material(
       color: AppColors.card,
       borderRadius: BorderRadius.circular(24),
@@ -181,11 +209,7 @@ class _DoneCard extends StatelessWidget {
           child: Row(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: <Widget>[
-              PersonAvatar(
-                name: record.name.trim().isEmpty ? event : record.name,
-                size: 52,
-                onTap: () => _speak(context),
-              ),
+              PersonAvatar(name: title, size: 52, onTap: () => _speak(context)),
               const SizedBox(width: 12),
               Expanded(
                 child: Column(
@@ -195,30 +219,16 @@ class _DoneCard extends StatelessWidget {
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: <Widget>[
                         Expanded(
-                          child: Text.rich(
-                            TextSpan(
-                              children: <InlineSpan>[
-                                TextSpan(
-                                  text: event,
-                                  style: const TextStyle(
-                                    fontSize: 23,
-                                    fontWeight: FontWeight.w900,
-                                    color: AppColors.ink,
-                                  ),
-                                ),
-                                if (record.name.trim().isNotEmpty)
-                                  TextSpan(
-                                    text: '  ·  ${record.name}',
-                                    style: const TextStyle(
-                                      fontSize: 18,
-                                      fontWeight: FontWeight.w700,
-                                      color: AppColors.inkSub,
-                                    ),
-                                  ),
-                              ],
-                            ),
+                          child: Text(
+                            title,
                             maxLines: 1,
                             overflow: TextOverflow.ellipsis,
+                            style: const TextStyle(
+                              fontSize: 26,
+                              fontWeight: FontWeight.w900,
+                              color: AppColors.ink,
+                              height: 1.15,
+                            ),
                           ),
                         ),
                         const SizedBox(width: 8),
@@ -235,6 +245,19 @@ class _DoneCard extends StatelessWidget {
                         ),
                       ],
                     ),
+                    if (name.isNotEmpty) ...<Widget>[
+                      const SizedBox(height: 4),
+                      Text(
+                        event,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(
+                          fontSize: 16,
+                          fontWeight: FontWeight.w700,
+                          color: AppColors.inkSub,
+                        ),
+                      ),
+                    ],
                     if (record.remark.trim().isNotEmpty) ...<Widget>[
                       const SizedBox(height: 5),
                       Text(
