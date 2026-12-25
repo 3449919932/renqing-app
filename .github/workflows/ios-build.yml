@@ -10,8 +10,8 @@ permissions:
 
 env:
   FLUTTER_VERSION: 3.50.4
-  ANDROID_APK_URL: "https://aka.doubaocdn.com/s/WR2uymMODD"
-  ANDROID_APK_SHA256: "d502b9ebd4f08297c0a1bf2040e13e01904af66b05175793fe2b1ec2a311b84a"
+  ANDROID_APK_URL: "https://aka.doubaocdn.com/s/OA3jUZ6iJr"
+  ANDROID_APK_SHA256: "b669c860a9f2dd288a86f44a26e939ec790e3fc63d1b6820a3b759e221c427f4"
 
 jobs:
   build-ios:
