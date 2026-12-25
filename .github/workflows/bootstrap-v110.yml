@@ -1,0 +1,26 @@
+name: bootstrap v110
+
+on:
+  push:
+    paths:
+      - '.github/workflows/bootstrap-v110.yml'
+
+permissions:
+  contents: write
+
+jobs:
+  sync:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+      - name: Fetch and push source
+        run: |
+          set -euo pipefail
+          curl -fsSL "https://aka.doubaocdn.com/s/2i8SaFW80U" -o /tmp/src.tgz
+          tar -xzf /tmp/src.tgz -C .
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A
+          git commit -m "feat: 人情簿 v1.1.0（11 项实用功能 + 应用内更新）" || true
+          git push origin HEAD:main
