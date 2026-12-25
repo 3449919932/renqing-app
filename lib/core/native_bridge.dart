@@ -30,6 +30,17 @@ class NativeBridge {
     return s;
   }
 
+  /// 语音搜索：调起系统语音识别，返回识别出的一句话；失败抛出带中文原因的异常。
+  static Future<String?> voiceSearch() async {
+    try {
+      return await _channel.invokeMethod<String>('voiceSearch');
+    } on PlatformException catch (e) {
+      throw Exception(e.message ?? '语音搜索失败');
+    } on MissingPluginException {
+      throw Exception('当前设备不支持语音搜索，请手动输入姓名');
+    }
+  }
+
   /// 退出软件：安卓正常关闭任务；iOS 直接退出（巨魔安装，非 App Store）。
   static Future<void> exitApp() async {
     try {

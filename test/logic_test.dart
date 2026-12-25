@@ -12,6 +12,36 @@ import 'package:renqing_app/sync/gitee_client.dart';
 import 'package:renqing_app/sync/sync_service.dart';
 
 void main() {
+  group('姓名搜索', () {
+    RecordModel rec(String name, {String event = '', String remark = ''}) =>
+        RecordModel(
+          id: name,
+          name: name,
+          event: event,
+          eventDate: '2026-01-01',
+          moneyIn: 100,
+          moneyBack: 0,
+          remark: remark,
+          createTime: '2026-01-01',
+          updateTime: '2026-01-01',
+        );
+    final records = <RecordModel>[
+      rec('张三', event: '结婚', remark: '老同学'),
+      rec('李四', event: '乔迁'),
+      rec('张小明', event: '生子'),
+    ];
+
+    test('姓名/事由/备注都能搜到，空查询返回全部', () {
+      expect(filterRecordsByQuery(records, '').length, 3);
+      expect(filterRecordsByQuery(records, '  ').length, 3);
+      expect(filterRecordsByQuery(records, '张三').single.name, '张三');
+      expect(filterRecordsByQuery(records, '张').length, 2);
+      expect(filterRecordsByQuery(records, '结婚').single.name, '张三');
+      expect(filterRecordsByQuery(records, '老同学').single.name, '张三');
+      expect(filterRecordsByQuery(records, '王五'), isEmpty);
+    });
+  });
+
   group('金额与格式', () {
     test('人民币大写', () {
       expect(fmtYuanUpper(0), '零元整');

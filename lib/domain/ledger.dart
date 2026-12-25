@@ -163,3 +163,19 @@ StatsSummary computeStats(List<RecordModel> all) {
   s.duePeople = dueNames.where((e) => e.isNotEmpty).length;
   return s;
 }
+
+String _normSearchText(String s) =>
+    s.toLowerCase().replaceAll(RegExp(r'\s+'), '');
+
+/// 按姓名、关系、事由、备注筛选记录；忽略空格和大小写，空查询返回全部。
+List<RecordModel> filterRecordsByQuery(
+  List<RecordModel> records,
+  String query,
+) {
+  final q = _normSearchText(query);
+  if (q.isEmpty) return records;
+  return records.where((r) {
+    final hay = _normSearchText('${r.name}${r.relation}${r.event}${r.remark}');
+    return hay.contains(q);
+  }).toList();
+}

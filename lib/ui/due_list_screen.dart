@@ -4,21 +4,32 @@ import '../app_state.dart';
 import '../core/format.dart';
 import '../core/native_bridge.dart';
 import '../data/models.dart';
+import '../domain/ledger.dart';
 import 'edit_screen.dart';
 import 'person_avatar.dart';
+import 'person_search_bar.dart';
 import 'theme.dart';
 import 'widgets.dart';
 
 /// 待回礼列表：只显示 姓名、金额（还欠多少）、备注；每条可点“点击回礼”。
-class DueListScreen extends StatelessWidget {
+class DueListScreen extends StatefulWidget {
   const DueListScreen({super.key});
+
+  @override
+  State<DueListScreen> createState() => _DueListScreenState();
+}
+
+class _DueListScreenState extends State<DueListScreen> {
+  String _query = '';
 
   @override
   Widget build(BuildContext context) {
     final app = AppScope.of(context);
-    final list = app.dueRecords;
+    final all = app.dueRecords;
+    final list = filterRecordsByQuery(all, _query);
+    final query = _query.trim();
     final canEdit = app.role == AppRole.admin || app.role == AppRole.member;
-    final total = list.fold<int>(0, (s, r) => s + r.balance);
+    final total = all.fold<int>(0, (s, r) => s + r.balance);
 
     return Scaffold(
       body: SafeArea(
@@ -40,6 +51,10 @@ class DueListScreen extends StatelessWidget {
                     )
                   : null,
             ),
+            if (all.isNotEmpty)
+              PersonSearchBar(
+                onChanged: (value) => setState(() => _query = value),
+              ),
             Expanded(
               child: RefreshIndicator(
                 color: AppColors.red,
@@ -56,13 +71,20 @@ class DueListScreen extends StatelessWidget {
                 child: list.isEmpty
                     ? ListView(
                         physics: const AlwaysScrollableScrollPhysics(),
-                        children: const <Widget>[
-                          SizedBox(height: 70),
-                          EmptyHint(
-                            icon: Icons.redeem_outlined,
-                            title: '没有待回礼',
-                            subtitle: '别人送来的礼都已经回完，或者还没有开始记账',
-                          ),
+                        children: <Widget>[
+                          const SizedBox(height: 70),
+                          if (query.isNotEmpty && all.isNotEmpty)
+                            EmptyHint(
+                              icon: Icons.search_off_rounded,
+                              title: '没有找到“$query”',
+                              subtitle: '换个名字试试，或点上面的话筒直接说名字',
+                            )
+                          else
+                            const EmptyHint(
+                              icon: Icons.redeem_outlined,
+                              title: '没有待回礼',
+                              subtitle: '别人送来的礼都已经回完，或者还没有开始记账',
+                            ),
                         ],
                       )
                     : ListView.separated(
@@ -78,7 +100,9 @@ class DueListScreen extends StatelessWidget {
                                 left: 4,
                               ),
                               child: Text(
-                                '共 ${list.length} 笔 · 合计还欠 ${fmtYuan(total)} · 点头像可听',
+                                query.isEmpty
+                                    ? '共 ${all.length} 笔 · 合计还欠 ${fmtYuan(total)} · 点头像可听'
+                                    : '找到 ${list.length} 笔（共 ${all.length} 笔）· 点头像可听',
                                 style: const TextStyle(
                                   fontSize: 15,
                                   fontWeight: FontWeight.w700,
@@ -174,7 +198,11 @@ class _DueCard extends StatelessWidget {
               Row(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: <Widget>[
-                  PersonAvatar(name: record.name, size: 58, onTap: _speak),
+                  PersonAvatar(
+                    name: record.name,
+                    size: 58,
+                    onTap: () => _speak(context),
+                  ),
                   const SizedBox(width: 13),
                   Expanded(
                     child: Column(

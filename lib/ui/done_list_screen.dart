@@ -3,19 +3,30 @@ import 'package:material_ui/material_ui.dart';
 import '../core/format.dart';
 import '../core/native_bridge.dart';
 import '../data/models.dart';
+import '../domain/ledger.dart';
 import 'edit_screen.dart';
 import 'person_avatar.dart';
+import 'person_search_bar.dart';
 import 'theme.dart';
 import 'widgets.dart';
 
 /// 已回礼列表：显示 什么事情、时间回的礼、他给我多少、我给他多少。
-class DoneListScreen extends StatelessWidget {
+class DoneListScreen extends StatefulWidget {
   const DoneListScreen({super.key});
+
+  @override
+  State<DoneListScreen> createState() => _DoneListScreenState();
+}
+
+class _DoneListScreenState extends State<DoneListScreen> {
+  String _query = '';
 
   @override
   Widget build(BuildContext context) {
     final app = AppScope.of(context);
-    final list = app.doneRecords;
+    final all = app.doneRecords;
+    final list = filterRecordsByQuery(all, _query);
+    final query = _query.trim();
     final canEdit = app.role == AppRole.admin || app.role == AppRole.member;
 
     return Scaffold(
@@ -38,6 +49,10 @@ class DoneListScreen extends StatelessWidget {
                     )
                   : null,
             ),
+            if (all.isNotEmpty)
+              PersonSearchBar(
+                onChanged: (value) => setState(() => _query = value),
+              ),
             Expanded(
               child: RefreshIndicator(
                 color: AppColors.green,
@@ -54,13 +69,20 @@ class DoneListScreen extends StatelessWidget {
                 child: list.isEmpty
                     ? ListView(
                         physics: const AlwaysScrollableScrollPhysics(),
-                        children: const <Widget>[
-                          SizedBox(height: 70),
-                          EmptyHint(
-                            icon: Icons.check_circle_outline,
-                            title: '还没有已回礼',
-                            subtitle: '把欠下的人情回掉以后，记录会出现在这里',
-                          ),
+                        children: <Widget>[
+                          const SizedBox(height: 70),
+                          if (query.isNotEmpty && all.isNotEmpty)
+                            EmptyHint(
+                              icon: Icons.search_off_rounded,
+                              title: '没有找到“$query”',
+                              subtitle: '换个名字或事由试试，或点上面的话筒直接说名字',
+                            )
+                          else
+                            const EmptyHint(
+                              icon: Icons.check_circle_outline,
+                              title: '还没有已回礼',
+                              subtitle: '把欠下的人情回掉以后，记录会出现在这里',
+                            ),
                         ],
                       )
                     : ListView.separated(
@@ -76,7 +98,9 @@ class DoneListScreen extends StatelessWidget {
                                 left: 4,
                               ),
                               child: Text(
-                                '共 ${list.length} 笔已回礼 · 点头像可听两个金额',
+                                query.isEmpty
+                                    ? '共 ${all.length} 笔已回礼 · 点头像可听两个金额'
+                                    : '找到 ${list.length} 笔（共 ${all.length} 笔）· 点头像可听',
                                 style: const TextStyle(
                                   fontSize: 15,
                                   fontWeight: FontWeight.w700,

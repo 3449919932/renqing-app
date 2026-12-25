@@ -8,6 +8,7 @@ import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
 import android.provider.MediaStore
+import android.speech.RecognizerIntent
 import android.speech.tts.TextToSpeech
 import androidx.core.content.FileProvider
 import com.google.mlkit.vision.common.InputImage
@@ -27,9 +28,11 @@ class MainActivity : FlutterActivity() {
     private val pendingSpeaks = mutableListOf<Pair<String, MethodChannel.Result>>()
 
     private var pendingOcrResult: MethodChannel.Result? = null
+    private var pendingVoiceResult: MethodChannel.Result? = null
     private var cameraFile: File? = null
     private val reqCamera = 1001
     private val reqGallery = 1002
+    private val reqVoice = 1003
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -113,6 +116,9 @@ class MainActivity : FlutterActivity() {
                     val source = call.argument<String>("source") ?: "camera"
                     startRecognize(source, result)
                 }
+                "voiceSearch" -> {
+                    startVoiceSearch(result)
+                }
                 "exitApp" -> {
                     result.success(null)
                     finishAndRemoveTask()
@@ -160,6 +166,26 @@ class MainActivity : FlutterActivity() {
         }
     }
 
+    private fun startVoiceSearch(result: MethodChannel.Result) {
+        if (pendingVoiceResult != null) {
+            result.error("BUSY", "正在语音识别中，请稍候", null)
+            return
+        }
+        pendingVoiceResult = result
+        val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
+            putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
+            putExtra(RecognizerIntent.EXTRA_LANGUAGE, "zh-CN")
+            putExtra(RecognizerIntent.EXTRA_LANGUAGE_PREFERENCE, "zh-CN")
+            putExtra(RecognizerIntent.EXTRA_PROMPT, "请说姓名，比如：张三")
+        }
+        try {
+            startActivityForResult(intent, reqVoice)
+        } catch (e: Exception) {
+            pendingVoiceResult = null
+            result.error("NO_SPEECH", "当前手机没有可用的语音识别，请手动输入姓名", e.message)
+        }
+    }
+
     private fun startRecognize(source: String, result: MethodChannel.Result) {
         if (pendingOcrResult != null) {
             result.error("BUSY", "正在识别中，请稍候", null)
@@ -195,6 +221,17 @@ class MainActivity : FlutterActivity() {
     @Deprecated("Deprecated in Java")
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
         super.onActivityResult(requestCode, resultCode, data)
+        if (requestCode == reqVoice) {
+            val result = pendingVoiceResult ?: return
+            pendingVoiceResult = null
+            if (resultCode != RESULT_OK) {
+                result.success(null)
+                return
+            }
+            val texts = data?.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS)
+            result.success(texts?.firstOrNull()?.trim() ?: "")
+            return
+        }
         if (requestCode != reqCamera && requestCode != reqGallery) return
         val result = pendingOcrResult ?: return
         pendingOcrResult = null

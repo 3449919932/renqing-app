@@ -1,5 +1,6 @@
 import AVFoundation
 import Flutter
+import Speech
 import UIKit
 import Vision
 
@@ -9,6 +10,13 @@ import Vision
 {
   private let synthesizer = AVSpeechSynthesizer()
   private var ocrResult: FlutterResult?
+
+  private let speechAudioEngine = AVAudioEngine()
+  private var speechRecognizer: SFSpeechRecognizer?
+  private var speechRequest: SFSpeechAudioBufferRecognitionRequest?
+  private var speechTask: SFSpeechRecognitionTask?
+  private var speechTapInstalled = false
+  private var voiceResult: FlutterResult?
 
   override func application(
     _ application: UIApplication,
@@ -38,6 +46,8 @@ import Vision
       case "recognizeText":
         let source = (args?["source"] as? String) ?? "camera"
         self.pickAndRecognize(source: source, result: result)
+      case "voiceSearch":
+        self.startVoiceSearch(result: result)
       case "exitApp":
         result(nil)
         DispatchQueue.main.async {
@@ -57,6 +67,99 @@ import Vision
     utterance.voice = AVSpeechSynthesisVoice(language: "zh-CN")
     utterance.rate = AVSpeechUtteranceDefaultSpeechRate * 0.9
     synthesizer.speak(utterance)
+  }
+
+  private func startVoiceSearch(result: @escaping FlutterResult) {
+    if voiceResult != nil {
+      result(FlutterError(code: "BUSY", message: "正在语音识别中，请稍候", details: nil))
+      return
+    }
+    voiceResult = result
+    SFSpeechRecognizer.requestAuthorization { [weak self] status in
+      DispatchQueue.main.async {
+        guard let self = self else { return }
+        guard status == .authorized else {
+          self.finishVoice(nil, error: "没有语音识别权限，请到系统设置允许人情簿使用语音识别")
+          return
+        }
+        AVAudioSession.sharedInstance().requestRecordPermission { granted in
+          DispatchQueue.main.async {
+            guard granted else {
+              self.finishVoice(nil, error: "没有麦克风权限，请到系统设置允许人情簿使用麦克风")
+              return
+            }
+            self.beginVoiceRecognition()
+          }
+        }
+      }
+    }
+  }
+
+  private func beginVoiceRecognition() {
+    guard
+      let recognizer = SFSpeechRecognizer(locale: Locale(identifier: "zh-CN")),
+      recognizer.isAvailable
+    else {
+      finishVoice(nil, error: "当前手机不能使用中文语音识别，请手动输入姓名")
+      return
+    }
+    speechRecognizer = recognizer
+    let request = SFSpeechAudioBufferRecognitionRequest()
+    request.shouldReportPartialResults = false
+    request.taskHint = .search
+    speechRequest = request
+
+    let inputNode = speechAudioEngine.inputNode
+    let format = inputNode.outputFormat(forBus: 0)
+    inputNode.installTap(onBus: 0, bufferSize: 1024, format: format) { [weak request] buffer, _ in
+      request?.append(buffer)
+    }
+    speechTapInstalled = true
+
+    do {
+      let session = AVAudioSession.sharedInstance()
+      try session.setCategory(.record, mode: .measurement, options: .duckOthers)
+      try session.setActive(true, options: .notifyOthersOnDeactivation)
+      speechAudioEngine.prepare()
+      try speechAudioEngine.start()
+    } catch {
+      finishVoice(nil, error: "语音识别启动失败，请手动输入姓名")
+      return
+    }
+
+    speechTask = recognizer.recognitionTask(with: request) { [weak self] result, error in
+      DispatchQueue.main.async {
+        guard let self = self else { return }
+        if let result = result, result.isFinal {
+          self.finishVoice(result.bestTranscription.formattedString, error: nil)
+        } else if error != nil {
+          self.finishVoice(nil, error: "没有听清，请再试一次或手动输入姓名")
+        }
+      }
+    }
+  }
+
+  private func finishVoice(_ text: String?, error: String?) {
+    speechTask?.cancel()
+    speechTask = nil
+    speechRequest?.endAudio()
+    speechRequest = nil
+    speechRecognizer = nil
+    if speechAudioEngine.isRunning {
+      speechAudioEngine.stop()
+    }
+    if speechTapInstalled {
+      speechAudioEngine.inputNode.removeTap(onBus: 0)
+      speechTapInstalled = false
+    }
+    try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
+    guard let result = voiceResult else { return }
+    voiceResult = nil
+    if let error = error {
+      result(FlutterError(code: "VOICE_FAIL", message: error, details: nil))
+    } else {
+      result(text ?? "")
+    }
   }
 
   private func topViewController() -> UIViewController? {
