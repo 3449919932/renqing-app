@@ -41,7 +41,10 @@ class LocalStore {
   Future<void> _writeJson(String name, Map<String, dynamic> obj) async {
     final target = File('${dir.path}${Platform.pathSeparator}$name');
     final tmp = File('${target.path}.tmp');
-    await tmp.writeAsString(const JsonEncoder.withIndent('  ').convert(obj), flush: true);
+    await tmp.writeAsString(
+      const JsonEncoder.withIndent('  ').convert(obj),
+      flush: true,
+    );
     if (await target.exists()) {
       await target.delete();
     }
@@ -54,14 +57,15 @@ class LocalStore {
     if (j == null) return null;
     try {
       final cfg = AppConfig.fromJson(j);
-      if (cfg.owner.isEmpty || cfg.repo.isEmpty || cfg.viewHash.isEmpty) return null;
+      if (cfg.owner.isEmpty || cfg.repo.isEmpty) return null;
       return cfg;
     } catch (_) {
       return null;
     }
   }
 
-  Future<void> saveConfig(AppConfig cfg) => _writeJson('config.json', cfg.toJson());
+  Future<void> saveConfig(AppConfig cfg) =>
+      _writeJson('config.json', cfg.toJson());
 
   // ---------- 正式库缓存 ----------
   Future<MainCache?> loadCache() async {
@@ -74,7 +78,8 @@ class LocalStore {
     }
   }
 
-  Future<void> saveCache(MainCache cache) => _writeJson('main_cache.json', cache.toJson());
+  Future<void> saveCache(MainCache cache) =>
+      _writeJson('main_cache.json', cache.toJson());
 
   // ---------- 待提交队列（成员离线时） ----------
   Future<List<OutboxItem>> loadOutbox() async {
@@ -92,9 +97,10 @@ class LocalStore {
     }
   }
 
-  Future<void> saveOutbox(List<OutboxItem> items) => _writeJson('outbox.json', <String, dynamic>{
-        'items': items.map((e) => e.toJson()).toList(),
-      });
+  Future<void> saveOutbox(List<OutboxItem> items) => _writeJson(
+    'outbox.json',
+    <String, dynamic>{'items': items.map((e) => e.toJson()).toList()},
+  );
 
   // ---------- 安全存储降级文件（仅在系统安全存储不可用时使用） ----------
   Future<Map<String, dynamic>> _readFallback() async {

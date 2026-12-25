@@ -75,7 +75,8 @@ class _RecycleScreenState extends State<RecycleScreen> {
     final ok = await showConfirmDialog(
       context,
       title: '彻底删除？',
-      message: '“${r.name}${r.event.isEmpty ? '' : ' · ${r.event}'}” 将从账本中彻底移除，App 内无法恢复。',
+      message:
+          '“${r.name}${r.event.isEmpty ? '' : ' · ${r.event}'}” 将从账本中彻底移除，App 内无法恢复。',
       confirmText: '彻底删除',
       danger: true,
     );
@@ -108,10 +109,13 @@ class _RecycleScreenState extends State<RecycleScreen> {
             ),
             Expanded(
               child: !isAdmin
-                  ? const EmptyHint(icon: Icons.lock_outline, title: '只有管理员可以进入回收站')
+                  ? const EmptyHint(
+                      icon: Icons.lock_outline,
+                      title: '只有管理员可以进入回收站',
+                    )
                   : !_unlocked
-                      ? _buildGate(context)
-                      : _buildList(context, app),
+                  ? _buildGate(context)
+                  : _buildList(context, app),
             ),
           ],
         ),
@@ -135,22 +139,52 @@ class _RecycleScreenState extends State<RecycleScreen> {
                   width: 64,
                   height: 64,
                   alignment: Alignment.center,
-                  decoration: BoxDecoration(color: AppColors.redSoft, borderRadius: BorderRadius.circular(20)),
-                  child: const Icon(Icons.delete_outline, size: 34, color: AppColors.red),
+                  decoration: BoxDecoration(
+                    color: AppColors.redSoft,
+                    borderRadius: BorderRadius.circular(20),
+                  ),
+                  child: const Icon(
+                    Icons.delete_outline,
+                    size: 34,
+                    color: AppColors.red,
+                  ),
                 ),
                 const SizedBox(height: 16),
-                const Text('回收站受保护', style: TextStyle(fontSize: 23, fontWeight: FontWeight.w900, color: AppColors.ink)),
+                const Text(
+                  '回收站受保护',
+                  style: TextStyle(
+                    fontSize: 23,
+                    fontWeight: FontWeight.w900,
+                    color: AppColors.ink,
+                  ),
+                ),
                 const SizedBox(height: 8),
                 const Text(
                   '恢复或彻底删除记录前，请输入管理员设置的回收站密码。',
-                  style: TextStyle(fontSize: 16, color: AppColors.inkSub, height: 1.5),
+                  style: TextStyle(
+                    fontSize: 16,
+                    color: AppColors.inkSub,
+                    height: 1.5,
+                  ),
                 ),
                 const SizedBox(height: 18),
-                PasswordField(controller: _pwd, hint: '回收站密码', enabled: !_checking, onSubmitted: (_) => _unlock()),
+                PasswordField(
+                  controller: _pwd,
+                  hint: '回收站密码',
+                  enabled: !_checking,
+                  onSubmitted: (_) => _unlock(),
+                ),
                 if (_error != null)
                   Padding(
                     padding: const EdgeInsets.only(top: 10),
-                    child: Text(_error!, style: const TextStyle(fontSize: 15, color: AppColors.red, fontWeight: FontWeight.w700)),
+                    child: Text(
+                      _error!,
+                      style: const TextStyle(
+                        fontSize: 15,
+                        color: AppColors.red,
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
                   ),
                 const SizedBox(height: 16),
                 GradientButton(
@@ -186,7 +220,11 @@ class _RecycleScreenState extends State<RecycleScreen> {
             padding: const EdgeInsets.only(left: 4, bottom: 2),
             child: Text(
               '共 ${list.length} 条已删除记录（仅管理员可见）',
-              style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w700, color: AppColors.inkSub),
+              style: const TextStyle(
+                fontSize: 15,
+                fontWeight: FontWeight.w700,
+                color: AppColors.inkSub,
+              ),
             ),
           );
         }
@@ -205,27 +243,42 @@ class _RecycleScreenState extends State<RecycleScreen> {
                   Expanded(
                     child: Text(
                       r.name,
-                      style: const TextStyle(fontSize: 23, fontWeight: FontWeight.w900, color: AppColors.ink),
+                      style: const TextStyle(
+                        fontSize: 23,
+                        fontWeight: FontWeight.w900,
+                        color: AppColors.ink,
+                      ),
                       overflow: TextOverflow.ellipsis,
                     ),
                   ),
                   Text(
                     '删除于 ${dateOnly(r.updateTime)}',
-                    style: const TextStyle(fontSize: 13, color: AppColors.inkMuted),
+                    style: const TextStyle(
+                      fontSize: 13,
+                      color: AppColors.inkMuted,
+                    ),
                   ),
                 ],
               ),
               const SizedBox(height: 5),
               Text(
                 '${r.event.isEmpty ? '礼金' : r.event}${r.eventDate.isEmpty ? '' : ' · ${r.eventDate}'}${r.remark.isEmpty ? '' : ' · ${r.remark}'}',
-                style: const TextStyle(fontSize: 15, color: AppColors.inkSub, height: 1.4),
+                style: const TextStyle(
+                  fontSize: 15,
+                  color: AppColors.inkSub,
+                  height: 1.4,
+                ),
                 maxLines: 2,
                 overflow: TextOverflow.ellipsis,
               ),
               const SizedBox(height: 8),
               Text(
                 '他给我 ${fmtYuan(r.moneyIn)}    我给他 ${fmtYuan(r.moneyBack)}',
-                style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w800, color: AppColors.ink),
+                style: const TextStyle(
+                  fontSize: 16,
+                  fontWeight: FontWeight.w800,
+                  color: AppColors.ink,
+                ),
               ),
               const SizedBox(height: 12),
               Row(
@@ -234,12 +287,20 @@ class _RecycleScreenState extends State<RecycleScreen> {
                     child: OutlinedButton.icon(
                       onPressed: anyBusy ? null : () => _restore(r),
                       icon: const Icon(Icons.restore, size: 20),
-                      label: const Text('恢复', style: TextStyle(fontSize: 16, fontWeight: FontWeight.w800)),
+                      label: const Text(
+                        '恢复',
+                        style: TextStyle(
+                          fontSize: 16,
+                          fontWeight: FontWeight.w800,
+                        ),
+                      ),
                       style: OutlinedButton.styleFrom(
                         foregroundColor: AppColors.green,
                         side: const BorderSide(color: AppColors.green),
                         minimumSize: const Size.fromHeight(46),
-                        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+                        shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(14),
+                        ),
                       ),
                     ),
                   ),
@@ -248,14 +309,29 @@ class _RecycleScreenState extends State<RecycleScreen> {
                     child: OutlinedButton.icon(
                       onPressed: anyBusy ? null : () => _purge(r),
                       icon: acting
-                          ? const SizedBox(width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 2, color: AppColors.red))
+                          ? const SizedBox(
+                              width: 16,
+                              height: 16,
+                              child: CircularProgressIndicator(
+                                strokeWidth: 2,
+                                color: AppColors.red,
+                              ),
+                            )
                           : const Icon(Icons.delete_forever_outlined, size: 20),
-                      label: const Text('彻底删除', style: TextStyle(fontSize: 16, fontWeight: FontWeight.w800)),
+                      label: const Text(
+                        '彻底删除',
+                        style: TextStyle(
+                          fontSize: 16,
+                          fontWeight: FontWeight.w800,
+                        ),
+                      ),
                       style: OutlinedButton.styleFrom(
                         foregroundColor: AppColors.red,
                         side: const BorderSide(color: Color(0xFFE7BDB8)),
                         minimumSize: const Size.fromHeight(46),
-                        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+                        shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(14),
+                        ),
                       ),
                     ),
                   ),

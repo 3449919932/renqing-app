@@ -34,7 +34,10 @@ ThemeData buildAppTheme() {
     ),
   );
   return base.copyWith(
-    textTheme: base.textTheme.apply(bodyColor: AppColors.ink, displayColor: AppColors.ink),
+    textTheme: base.textTheme.apply(
+      bodyColor: AppColors.ink,
+      displayColor: AppColors.ink,
+    ),
     inputDecorationTheme: InputDecorationTheme(
       filled: true,
       fillColor: Colors.white,
@@ -56,7 +59,11 @@ ThemeData buildAppTheme() {
     snackBarTheme: const SnackBarThemeData(
       behavior: SnackBarBehavior.floating,
       backgroundColor: AppColors.ink,
-      contentTextStyle: TextStyle(color: Colors.white, fontSize: 16, height: 1.4),
+      contentTextStyle: TextStyle(
+        color: Colors.white,
+        fontSize: 16,
+        height: 1.4,
+      ),
     ),
     dialogTheme: DialogThemeData(
       backgroundColor: AppColors.card,

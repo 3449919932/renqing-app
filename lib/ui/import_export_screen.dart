@@ -85,8 +85,18 @@ class _ImportExportScreenState extends State<ImportExportScreen> {
           bottom: false,
           child: Column(
             children: <Widget>[
-              AppTopBar(title: '导入导出', leading: BackTextButton(onTap: () => Navigator.of(context).pop())),
-              const Expanded(child: EmptyHint(icon: Icons.lock_outline, title: '只有管理员可以导入导出')),
+              AppTopBar(
+                title: '导入导出',
+                leading: BackTextButton(
+                  onTap: () => Navigator.of(context).pop(),
+                ),
+              ),
+              const Expanded(
+                child: EmptyHint(
+                  icon: Icons.lock_outline,
+                  title: '只有管理员可以导入导出',
+                ),
+              ),
             ],
           ),
         ),
@@ -104,7 +114,12 @@ class _ImportExportScreenState extends State<ImportExportScreen> {
             ),
             Expanded(
               child: ListView(
-                padding: EdgeInsets.fromLTRB(18, 8, 18, 36 + MediaQuery.of(context).viewInsets.bottom),
+                padding: EdgeInsets.fromLTRB(
+                  18,
+                  8,
+                  18,
+                  36 + MediaQuery.of(context).viewInsets.bottom,
+                ),
                 children: <Widget>[
                   AppCard(
                     child: Column(
@@ -112,15 +127,29 @@ class _ImportExportScreenState extends State<ImportExportScreen> {
                       children: <Widget>[
                         const Row(
                           children: <Widget>[
-                            Icon(Icons.file_upload_outlined, size: 24, color: AppColors.green),
+                            Icon(
+                              Icons.file_upload_outlined,
+                              size: 24,
+                              color: AppColors.green,
+                            ),
                             SizedBox(width: 10),
-                            Text('导出（备份）', style: TextStyle(fontSize: 21, fontWeight: FontWeight.w900)),
+                            Text(
+                              '导出（备份）',
+                              style: TextStyle(
+                                fontSize: 21,
+                                fontWeight: FontWeight.w900,
+                              ),
+                            ),
                           ],
                         ),
                         const SizedBox(height: 8),
                         const Text(
                           '把全部记录（含回收站）导成 JSON 文本并复制到剪贴板，可粘贴到微信收藏或备忘录保存。\n注意：导出内容是明文，请只保存在自己信任的地方。',
-                          style: TextStyle(fontSize: 15, color: AppColors.inkSub, height: 1.5),
+                          style: TextStyle(
+                            fontSize: 15,
+                            color: AppColors.inkSub,
+                            height: 1.5,
+                          ),
                         ),
                         const SizedBox(height: 14),
                         GradientButton(
@@ -128,7 +157,10 @@ class _ImportExportScreenState extends State<ImportExportScreen> {
                           icon: Icons.copy_all_outlined,
                           height: 52,
                           fontSize: 19,
-                          colors: const <Color>[AppColors.greenLight, AppColors.greenDark],
+                          colors: const <Color>[
+                            AppColors.greenLight,
+                            AppColors.greenDark,
+                          ],
                           onPressed: _export,
                         ),
                       ],
@@ -141,15 +173,29 @@ class _ImportExportScreenState extends State<ImportExportScreen> {
                       children: <Widget>[
                         const Row(
                           children: <Widget>[
-                            Icon(Icons.file_download_outlined, size: 24, color: AppColors.red),
+                            Icon(
+                              Icons.file_download_outlined,
+                              size: 24,
+                              color: AppColors.red,
+                            ),
                             SizedBox(width: 10),
-                            Text('导入（合并）', style: TextStyle(fontSize: 21, fontWeight: FontWeight.w900)),
+                            Text(
+                              '导入（合并）',
+                              style: TextStyle(
+                                fontSize: 21,
+                                fontWeight: FontWeight.w900,
+                              ),
+                            ),
                           ],
                         ),
                         const SizedBox(height: 8),
                         const Text(
                           '把之前导出的 JSON 粘贴到下面，点“导入并合并”。相同 id 的记录会被覆盖，新 id 会追加。',
-                          style: TextStyle(fontSize: 15, color: AppColors.inkSub, height: 1.5),
+                          style: TextStyle(
+                            fontSize: 15,
+                            color: AppColors.inkSub,
+                            height: 1.5,
+                          ),
                         ),
                         const SizedBox(height: 12),
                         TextField(
@@ -158,7 +204,9 @@ class _ImportExportScreenState extends State<ImportExportScreen> {
                           maxLines: 6,
                           minLines: 4,
                           style: const TextStyle(fontSize: 14, height: 1.4),
-                          decoration: const InputDecoration(hintText: '把导出的 JSON 粘贴到这里…'),
+                          decoration: const InputDecoration(
+                            hintText: '把导出的 JSON 粘贴到这里…',
+                          ),
                         ),
                         const SizedBox(height: 10),
                         Row(
@@ -167,12 +215,22 @@ class _ImportExportScreenState extends State<ImportExportScreen> {
                               child: OutlinedButton.icon(
                                 onPressed: _busy ? null : _paste,
                                 icon: const Icon(Icons.content_paste, size: 20),
-                                label: const Text('从剪贴板粘贴', style: TextStyle(fontSize: 16, fontWeight: FontWeight.w700)),
+                                label: const Text(
+                                  '从剪贴板粘贴',
+                                  style: TextStyle(
+                                    fontSize: 16,
+                                    fontWeight: FontWeight.w700,
+                                  ),
+                                ),
                                 style: OutlinedButton.styleFrom(
                                   foregroundColor: AppColors.ink,
-                                  side: const BorderSide(color: AppColors.border),
+                                  side: const BorderSide(
+                                    color: AppColors.border,
+                                  ),
                                   minimumSize: const Size.fromHeight(48),
-                                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+                                  shape: RoundedRectangleBorder(
+                                    borderRadius: BorderRadius.circular(14),
+                                  ),
                                 ),
                               ),
                             ),
@@ -183,7 +241,10 @@ class _ImportExportScreenState extends State<ImportExportScreen> {
                                 busy: _busy,
                                 height: 48,
                                 fontSize: 17,
-                                colors: const <Color>[AppColors.redLight, AppColors.redDark],
+                                colors: const <Color>[
+                                  AppColors.redLight,
+                                  AppColors.redDark,
+                                ],
                                 onPressed: _busy ? null : _import,
                               ),
                             ),
@@ -198,14 +259,26 @@ class _ImportExportScreenState extends State<ImportExportScreen> {
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: <Widget>[
-                          const Text('已导出的内容预览', style: TextStyle(fontSize: 16, fontWeight: FontWeight.w800, color: AppColors.inkSub)),
+                          const Text(
+                            '已导出的内容预览',
+                            style: TextStyle(
+                              fontSize: 16,
+                              fontWeight: FontWeight.w800,
+                              color: AppColors.inkSub,
+                            ),
+                          ),
                           const SizedBox(height: 8),
                           ConstrainedBox(
                             constraints: const BoxConstraints(maxHeight: 220),
                             child: SingleChildScrollView(
                               child: SelectableText(
                                 _preview,
-                                style: const TextStyle(fontSize: 12, color: AppColors.ink, height: 1.4, fontFamily: 'monospace'),
+                                style: const TextStyle(
+                                  fontSize: 12,
+                                  color: AppColors.ink,
+                                  height: 1.4,
+                                  fontFamily: 'monospace',
+                                ),
                               ),
                             ),
                           ),

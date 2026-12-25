@@ -2,8 +2,10 @@ import 'package:material_ui/material_ui.dart';
 
 import '../app_state.dart';
 import '../core/format.dart';
+import '../core/native_bridge.dart';
 import '../data/models.dart';
 import 'edit_screen.dart';
+import 'person_avatar.dart';
 import 'theme.dart';
 import 'widgets.dart';
 
@@ -30,7 +32,11 @@ class DueListScreen extends StatelessWidget {
                   ? IconButton(
                       onPressed: () => _openAdd(context),
                       tooltip: '新增记录',
-                      icon: const Icon(Icons.add_rounded, size: 32, color: AppColors.ink),
+                      icon: const Icon(
+                        Icons.add_rounded,
+                        size: 32,
+                        color: AppColors.ink,
+                      ),
                     )
                   : null,
             ),
@@ -40,7 +46,11 @@ class DueListScreen extends StatelessWidget {
                 onRefresh: () async {
                   final ok = await app.refresh();
                   if (context.mounted && !ok && app.lastSyncError != null) {
-                    showAppSnack(context, app.lastSyncError!, error: true);
+                    showAppSnack(
+                      context,
+                      '同步没成功，请检查网络后再试（详细原因在设置 → 同步诊断）',
+                      error: true,
+                    );
                   }
                 },
                 child: list.isEmpty
@@ -63,10 +73,17 @@ class DueListScreen extends StatelessWidget {
                         itemBuilder: (context, index) {
                           if (index == 0) {
                             return Padding(
-                              padding: const EdgeInsets.only(bottom: 2, left: 4),
+                              padding: const EdgeInsets.only(
+                                bottom: 2,
+                                left: 4,
+                              ),
                               child: Text(
-                                '共 ${list.length} 笔 · 合计还欠 ${fmtYuan(total)}',
-                                style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w700, color: AppColors.inkSub),
+                                '共 ${list.length} 笔 · 合计还欠 ${fmtYuan(total)} · 点头像可听',
+                                style: const TextStyle(
+                                  fontSize: 15,
+                                  fontWeight: FontWeight.w700,
+                                  color: AppColors.inkSub,
+                                ),
                               ),
                             );
                           }
@@ -74,7 +91,9 @@ class DueListScreen extends StatelessWidget {
                           return _DueCard(
                             record: r,
                             onTap: canEdit ? () => _openEdit(context, r) : null,
-                            onReturn: canEdit ? () => _openReturn(context, r) : null,
+                            onReturn: canEdit
+                                ? () => _openReturn(context, r)
+                                : null,
                           );
                         },
                       ),
@@ -87,16 +106,24 @@ class DueListScreen extends StatelessWidget {
   }
 
   void _openEdit(BuildContext context, RecordModel r) {
-    Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => EditScreen(record: r, isNew: false)));
+    Navigator.of(context).push(
+      MaterialPageRoute<void>(
+        builder: (_) => EditScreen(record: r, isNew: false),
+      ),
+    );
   }
 
   void _openAdd(BuildContext context) {
-    Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => const EditScreen(isNew: true)));
+    Navigator.of(context).push(
+      MaterialPageRoute<void>(builder: (_) => const EditScreen(isNew: true)),
+    );
   }
 
   Future<void> _openReturn(BuildContext context, RecordModel r) async {
     final res = await Navigator.of(context).push<SaveResult>(
-      MaterialPageRoute<SaveResult>(builder: (_) => _ReturnGiftScreen(record: r)),
+      MaterialPageRoute<SaveResult>(
+        builder: (_) => _ReturnGiftScreen(record: r),
+      ),
     );
     if (res != null && context.mounted) {
       showAppSnack(context, res.message, error: !res.ok || !res.synced);
@@ -111,6 +138,12 @@ class _DueCard extends StatelessWidget {
 
   const _DueCard({required this.record, this.onTap, this.onReturn});
 
+  Future<void> _speak() async {
+    try {
+      await NativeBridge.speak(speakDueText(record.name, record.balance));
+    } catch (_) {}
+  }
+
   @override
   Widget build(BuildContext context) {
     return Material(
@@ -121,7 +154,7 @@ class _DueCard extends StatelessWidget {
         onTap: onTap,
         child: Container(
           constraints: const BoxConstraints(minHeight: 118),
-          padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 20),
+          padding: const EdgeInsets.fromLTRB(18, 18, 20, 18),
           decoration: BoxDecoration(
             borderRadius: BorderRadius.circular(24),
             border: Border.all(color: AppColors.border),
@@ -131,30 +164,71 @@ class _DueCard extends StatelessWidget {
             mainAxisAlignment: MainAxisAlignment.center,
             children: <Widget>[
               Row(
-                crossAxisAlignment: CrossAxisAlignment.baseline,
-                textBaseline: TextBaseline.alphabetic,
+                crossAxisAlignment: CrossAxisAlignment.start,
                 children: <Widget>[
+                  PersonAvatar(name: record.name, size: 58, onTap: _speak),
+                  const SizedBox(width: 13),
                   Expanded(
-                    child: Text(
-                      record.name,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: const TextStyle(fontSize: 31, fontWeight: FontWeight.w900, color: AppColors.ink),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: <Widget>[
+                        Row(
+                          crossAxisAlignment: CrossAxisAlignment.baseline,
+                          textBaseline: TextBaseline.alphabetic,
+                          children: <Widget>[
+                            Expanded(
+                              child: Text(
+                                record.name,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: const TextStyle(
+                                  fontSize: 29,
+                                  fontWeight: FontWeight.w900,
+                                  color: AppColors.ink,
+                                ),
+                              ),
+                            ),
+                            const SizedBox(width: 8),
+                            Text(
+                              fmtYuan(record.balance),
+                              style: const TextStyle(
+                                fontSize: 29,
+                                fontWeight: FontWeight.w900,
+                                color: AppColors.red,
+                                letterSpacing: -0.5,
+                              ),
+                            ),
+                          ],
+                        ),
+                        const SizedBox(height: 3),
+                        Text(
+                          fmtYuanUpper(record.balance),
+                          style: const TextStyle(
+                            fontSize: 15.5,
+                            fontWeight: FontWeight.w800,
+                            color: AppColors.redDark,
+                            height: 1.3,
+                          ),
+                        ),
+                        const SizedBox(height: 8),
+                        Text(
+                          record.remark.trim().isEmpty
+                              ? '点头像可朗读金额'
+                              : record.remark.trim(),
+                          maxLines: 2,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                            fontSize: record.remark.trim().isEmpty ? 14 : 17,
+                            color: record.remark.trim().isEmpty
+                                ? AppColors.inkMuted
+                                : AppColors.inkSub,
+                            height: 1.4,
+                          ),
+                        ),
+                      ],
                     ),
                   ),
-                  const SizedBox(width: 12),
-                  Text(
-                    fmtYuan(record.balance),
-                    style: const TextStyle(fontSize: 31, fontWeight: FontWeight.w900, color: AppColors.red, letterSpacing: -0.5),
-                  ),
                 ],
-              ),
-              const SizedBox(height: 10),
-              Text(
-                record.remark.trim().isEmpty ? ' ' : record.remark.trim(),
-                maxLines: 2,
-                overflow: TextOverflow.ellipsis,
-                style: const TextStyle(fontSize: 17, color: AppColors.inkSub, height: 1.4),
               ),
               if (onReturn != null) ...<Widget>[
                 const SizedBox(height: 12),
@@ -163,13 +237,24 @@ class _DueCard extends StatelessWidget {
                   child: OutlinedButton.icon(
                     onPressed: onReturn,
                     icon: const Icon(Icons.check_circle_outline, size: 20),
-                    label: const Text('点击回礼', style: TextStyle(fontSize: 16, fontWeight: FontWeight.w800)),
+                    label: const Text(
+                      '点击回礼',
+                      style: TextStyle(
+                        fontSize: 16,
+                        fontWeight: FontWeight.w800,
+                      ),
+                    ),
                     style: OutlinedButton.styleFrom(
                       foregroundColor: AppColors.green,
                       side: const BorderSide(color: AppColors.green),
-                      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 14,
+                        vertical: 10,
+                      ),
                       minimumSize: const Size(0, 44),
-                      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(999)),
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(999),
+                      ),
                     ),
                   ),
                 ),
@@ -287,9 +372,11 @@ class _ReturnGiftScreenState extends State<_ReturnGiftScreen> {
       final msg = !res.synced
           ? res.message
           : done
-              ? '已回礼，已自动归到「已回礼」'
-              : '已记录本次回礼，还欠 ${fmtYuan(newBalance)}，仍在「待回礼」';
-      Navigator.of(context).pop<SaveResult>(SaveResult(ok: true, synced: res.synced, message: msg));
+          ? '已回礼，已自动归到「已回礼」'
+          : '已记录本次回礼，还欠 ${fmtYuan(newBalance)}，仍在「待回礼」';
+      Navigator.of(
+        context,
+      ).pop<SaveResult>(SaveResult(ok: true, synced: res.synced, message: msg));
     } catch (e) {
       if (mounted) {
         setState(() {
@@ -319,22 +406,44 @@ class _ReturnGiftScreenState extends State<_ReturnGiftScreen> {
             ),
             Expanded(
               child: SingleChildScrollView(
-                padding: EdgeInsets.fromLTRB(20, 6, 20, 36 + MediaQuery.of(context).viewInsets.bottom),
+                padding: EdgeInsets.fromLTRB(
+                  20,
+                  6,
+                  20,
+                  36 + MediaQuery.of(context).viewInsets.bottom,
+                ),
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: <Widget>[
                     if (isMember)
                       Container(
                         margin: const EdgeInsets.only(bottom: 6),
-                        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 11),
-                        decoration: BoxDecoration(color: AppColors.amberSoft, borderRadius: BorderRadius.circular(14)),
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 14,
+                          vertical: 11,
+                        ),
+                        decoration: BoxDecoration(
+                          color: AppColors.amberSoft,
+                          borderRadius: BorderRadius.circular(14),
+                        ),
                         child: const Row(
                           children: <Widget>[
-                            Icon(Icons.info_outline, size: 19, color: AppColors.amber),
+                            Icon(
+                              Icons.info_outline,
+                              size: 19,
+                              color: AppColors.amber,
+                            ),
                             SizedBox(width: 8),
                             Expanded(
-                              child: Text('你是编辑成员：确认后会提交管理员审核，审核通过后自动归到「已回礼」。',
-                                  style: TextStyle(fontSize: 14, color: AppColors.amber, fontWeight: FontWeight.w700, height: 1.4)),
+                              child: Text(
+                                '你是编辑成员：确认后会提交管理员审核，审核通过后自动归到「已回礼」。',
+                                style: TextStyle(
+                                  fontSize: 14,
+                                  color: AppColors.amber,
+                                  fontWeight: FontWeight.w700,
+                                  height: 1.4,
+                                ),
+                              ),
                             ),
                           ],
                         ),
@@ -344,11 +453,23 @@ class _ReturnGiftScreenState extends State<_ReturnGiftScreen> {
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: <Widget>[
-                          Text('给 ${r.name} 回礼', style: const TextStyle(fontSize: 25, fontWeight: FontWeight.w900, color: AppColors.ink)),
+                          Text(
+                            '给 ${r.name} 回礼',
+                            style: const TextStyle(
+                              fontSize: 25,
+                              fontWeight: FontWeight.w900,
+                              color: AppColors.ink,
+                            ),
+                          ),
                           const SizedBox(height: 8),
                           Text(
                             '对方当时给我 ${fmtYuan(r.moneyIn)} · 已回 ${fmtYuan(r.moneyBack)} · 还欠 ${fmtYuan(r.balance)}',
-                            style: const TextStyle(fontSize: 15, color: AppColors.inkSub, fontWeight: FontWeight.w600, height: 1.5),
+                            style: const TextStyle(
+                              fontSize: 15,
+                              color: AppColors.inkSub,
+                              fontWeight: FontWeight.w600,
+                              height: 1.5,
+                            ),
                           ),
                         ],
                       ),
@@ -357,10 +478,19 @@ class _ReturnGiftScreenState extends State<_ReturnGiftScreen> {
                     TextField(
                       controller: _amount,
                       enabled: !_busy,
-                      keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                      keyboardType: const TextInputType.numberWithOptions(
+                        decimal: true,
+                      ),
                       onChanged: (_) => setState(() {}),
-                      style: const TextStyle(fontSize: 26, fontWeight: FontWeight.w900, color: AppColors.green),
-                      decoration: const InputDecoration(hintText: '0.00', prefixText: '¥ '),
+                      style: const TextStyle(
+                        fontSize: 26,
+                        fontWeight: FontWeight.w900,
+                        color: AppColors.green,
+                      ),
+                      decoration: const InputDecoration(
+                        hintText: '0.00',
+                        prefixText: '¥ ',
+                      ),
                     ),
                     if (cents != null && cents > 0)
                       Padding(
@@ -372,7 +502,9 @@ class _ReturnGiftScreenState extends State<_ReturnGiftScreen> {
                           style: TextStyle(
                             fontSize: 14,
                             fontWeight: FontWeight.w700,
-                            color: previewBalance <= 0 ? AppColors.green : AppColors.amber,
+                            color: previewBalance <= 0
+                                ? AppColors.green
+                                : AppColors.amber,
                           ),
                         ),
                       ),
@@ -381,12 +513,18 @@ class _ReturnGiftScreenState extends State<_ReturnGiftScreen> {
                       controller: _date,
                       enabled: !_busy,
                       keyboardType: TextInputType.datetime,
-                      style: const TextStyle(fontSize: 19, fontWeight: FontWeight.w700),
+                      style: const TextStyle(
+                        fontSize: 19,
+                        fontWeight: FontWeight.w700,
+                      ),
                       decoration: InputDecoration(
                         hintText: '例如 2026-12-25',
                         suffixIcon: IconButton(
                           onPressed: _busy ? null : _pickDate,
-                          icon: const Icon(Icons.calendar_month_outlined, color: AppColors.inkSub),
+                          icon: const Icon(
+                            Icons.calendar_month_outlined,
+                            color: AppColors.inkSub,
+                          ),
                           tooltip: '选择日期',
                         ),
                       ),
@@ -397,20 +535,44 @@ class _ReturnGiftScreenState extends State<_ReturnGiftScreen> {
                       enabled: !_busy,
                       maxLines: 3,
                       minLines: 1,
-                      style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w600, height: 1.4),
+                      style: const TextStyle(
+                        fontSize: 18,
+                        fontWeight: FontWeight.w600,
+                        height: 1.4,
+                      ),
                       decoration: const InputDecoration(hintText: '例如：已还礼 800'),
                     ),
                     if (_error != null)
                       Container(
                         margin: const EdgeInsets.only(top: 16),
-                        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
-                        decoration: BoxDecoration(color: AppColors.redSoft, borderRadius: BorderRadius.circular(14)),
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 14,
+                          vertical: 12,
+                        ),
+                        decoration: BoxDecoration(
+                          color: AppColors.redSoft,
+                          borderRadius: BorderRadius.circular(14),
+                        ),
                         child: Row(
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: <Widget>[
-                            const Icon(Icons.error_outline, color: AppColors.red, size: 20),
+                            const Icon(
+                              Icons.error_outline,
+                              color: AppColors.red,
+                              size: 20,
+                            ),
                             const SizedBox(width: 8),
-                            Expanded(child: Text(_error!, style: const TextStyle(fontSize: 15, color: AppColors.red, fontWeight: FontWeight.w700, height: 1.45))),
+                            Expanded(
+                              child: Text(
+                                _error!,
+                                style: const TextStyle(
+                                  fontSize: 15,
+                                  color: AppColors.red,
+                                  fontWeight: FontWeight.w700,
+                                  height: 1.45,
+                                ),
+                              ),
+                            ),
                           ],
                         ),
                       ),
@@ -419,14 +581,21 @@ class _ReturnGiftScreenState extends State<_ReturnGiftScreen> {
                       label: _busy ? '提交中…' : (isMember ? '提交回礼申请' : '确认回礼'),
                       icon: Icons.check_circle_outline,
                       busy: _busy,
-                      colors: const <Color>[AppColors.green, AppColors.greenDark],
+                      colors: const <Color>[
+                        AppColors.green,
+                        AppColors.greenDark,
+                      ],
                       onPressed: _busy ? null : _confirm,
                     ),
                     const SizedBox(height: 10),
                     const Text(
                       '确认后按金额自动归类：还清（我给他 ≥ 他给我）就到「已回礼」，没还清继续留在「待回礼」。',
                       textAlign: TextAlign.center,
-                      style: TextStyle(fontSize: 13, color: AppColors.inkMuted, height: 1.5),
+                      style: TextStyle(
+                        fontSize: 13,
+                        color: AppColors.inkMuted,
+                        height: 1.5,
+                      ),
                     ),
                   ],
                 ),

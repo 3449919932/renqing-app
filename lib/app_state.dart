@@ -18,7 +18,11 @@ class SaveResult {
   final bool synced;
   final String message;
 
-  const SaveResult({required this.ok, required this.synced, required this.message});
+  const SaveResult({
+    required this.ok,
+    required this.synced,
+    required this.message,
+  });
 }
 
 class AppState extends ChangeNotifier {
@@ -67,7 +71,8 @@ class AppState extends ChangeNotifier {
       notifyListeners();
       return;
     }
-    phase = AppPhase.locked;
+    // 查看密码已取消：配置完整就直接进入首页（本机安全交给手机锁屏）
+    phase = AppPhase.ready;
     notifyListeners();
   }
 
@@ -104,7 +109,8 @@ class AppState extends ChangeNotifier {
 
   StatsSummary get stats => computeStats(main.list);
 
-  int get pendingCount => role == AppRole.admin ? pendingList.length : outbox.length;
+  int get pendingCount =>
+      role == AppRole.admin ? pendingList.length : outbox.length;
 
   RecordModel? findRecord(String id) {
     for (final r in main.list) {
@@ -127,7 +133,6 @@ class AppState extends ChangeNotifier {
     required String repo,
     required String giteeToken,
     required String syncKeyRaw,
-    required String viewPassword,
     required String editPassword,
     required String recyclePassword,
   }) async {
@@ -138,13 +143,17 @@ class AppState extends ChangeNotifier {
     if (t.isEmpty) return '请填写 Gitee 私有令牌';
     final kb = CryptoService.parseSyncKey(syncKeyRaw);
     if (kb == null) return '同步密钥格式不正确：应为 44 位左右的 base64 文本（管理员点“生成”即可）';
-    if (viewPassword.length < 4) return '查看密码至少 4 位';
-    if (role != AppRole.viewer && editPassword.length < 4) return '编辑密码至少 4 位';
-    if (role == AppRole.admin && recyclePassword.length < 4) return '回收站密码至少 4 位';
+    if (role != AppRole.viewer && editPassword.length < 4)
+      return '请填写管理员给的编辑密码（至少 4 位）';
+    if (role == AppRole.admin && recyclePassword.length < 4)
+      return '回收站密码至少 4 位';
 
-    final viewHash = await PasswordHasher.hash(viewPassword);
-    final editHash = role == AppRole.viewer ? null : await PasswordHasher.hash(editPassword);
-    final recycleHash = role == AppRole.admin ? await PasswordHasher.hash(recyclePassword) : null;
+    final editHash = role == AppRole.viewer
+        ? null
+        : await PasswordHasher.hash(editPassword);
+    final recycleHash = role == AppRole.admin
+        ? await PasswordHasher.hash(recyclePassword)
+        : null;
 
     final cfg = AppConfig(
       role: role,
@@ -152,7 +161,7 @@ class AppState extends ChangeNotifier {
       owner: o,
       repo: r,
       mainBranch: '',
-      viewHash: viewHash,
+      viewHash: '',
       editHash: editHash,
       recycleHash: recycleHash,
     );
@@ -173,46 +182,57 @@ class AppState extends ChangeNotifier {
     return null;
   }
 
+  /// 用令牌向 Gitee 查这个账号对仓库的权限，自动识别身份（不用成员自己选）。
+  Future<AppRole> detectRole({
+    required String owner,
+    required String repo,
+    required String giteeToken,
+  }) async {
+    final client = GiteeClient(
+      owner: owner.trim(),
+      repo: repo.trim(),
+      token: giteeToken.trim(),
+    );
+    try {
+      final key = await client.detectRoleKey();
+      return AppRole.parse(key);
+    } finally {
+      client.close();
+    }
+  }
+
   Future<bool> unlock(String password) async {
-    final cfg = config;
-    if (cfg == null) return false;
-    final ok = await PasswordHasher.verify(password, cfg.viewHash);
-    if (!ok) return false;
+    if (config == null) return false;
     phase = AppPhase.ready;
     notifyListeners();
     unawaited(refresh(silent: true));
     return true;
   }
 
-  void lock() {
-    if (phase == AppPhase.ready) {
-      phase = AppPhase.locked;
-      notifyListeners();
-    }
-  }
+  void lock() {}
 
   Future<bool> verifyPassword(String kind, String password) async {
     final cfg = config;
     if (cfg == null) return false;
-    final hash = kind == 'view'
-        ? cfg.viewHash
-        : kind == 'edit'
-            ? cfg.editHash
-            : cfg.recycleHash;
+    final hash = kind == 'edit' ? cfg.editHash : cfg.recycleHash;
     if (hash == null || hash.isEmpty) return false;
     return PasswordHasher.verify(password, hash);
   }
 
-  Future<String?> changePassword(String kind, String oldPassword, String newPassword) async {
+  Future<String?> changePassword(
+    String kind,
+    String oldPassword,
+    String newPassword,
+  ) async {
     final cfg = config;
     if (cfg == null) return '尚未配置';
+    if (cfg.role != AppRole.admin) return '密码由管理员统一设置';
+    if (kind != 'edit' && kind != 'recycle') return '不支持修改该密码';
     if (newPassword.length < 4) return '新密码至少 4 位';
     final ok = await verifyPassword(kind, oldPassword);
     if (!ok) return '原密码不正确';
     final hash = await PasswordHasher.hash(newPassword);
-    if (kind == 'view') {
-      cfg.viewHash = hash;
-    } else if (kind == 'edit') {
+    if (kind == 'edit') {
       cfg.editHash = hash;
     } else {
       cfg.recycleHash = hash;
@@ -310,7 +330,10 @@ class AppState extends ChangeNotifier {
     var c = cache;
     // 先补推管理员离线改动
     if (c != null && c.dirty) {
-      final newSha = await sync.pushMain(c.data, sha: c.sha.isEmpty ? null : c.sha);
+      final newSha = await sync.pushMain(
+        c.data,
+        sha: c.sha.isEmpty ? null : c.sha,
+      );
       c.sha = newSha;
       c.fetchedAt = nowIsoStr();
       c.dirty = false;
@@ -323,12 +346,20 @@ class AppState extends ChangeNotifier {
     } else {
       // 远端还没有 data/main.json：首次初始化空库，或把本机已有数据补推上去
       if (cache == null) {
-        cache = MainCache(data: MainData.empty(), sha: '', fetchedAt: '', dirty: true);
+        cache = MainCache(
+          data: MainData.empty(),
+          sha: '',
+          fetchedAt: '',
+          dirty: true,
+        );
         await store.saveCache(cache!);
       }
       final local = cache!;
       local.dirty = true;
-      final newSha = await sync.pushMain(local.data, sha: local.sha.isEmpty ? null : local.sha);
+      final newSha = await sync.pushMain(
+        local.data,
+        sha: local.sha.isEmpty ? null : local.sha,
+      );
       local.sha = newSha;
       local.fetchedAt = nowIsoStr();
       local.dirty = false;
@@ -346,7 +377,9 @@ class AppState extends ChangeNotifier {
   Future<void> _refreshReader(SyncService sync) async {
     final remote = await sync.pullMain();
     if (remote == null) {
-      throw const FormatException('仓库里还没有 data/main.json：请管理员先在本机完成初始化并点“同步刷新”');
+      throw const FormatException(
+        '仓库里还没有 data/main.json：请管理员先在本机完成初始化并点“同步刷新”',
+      );
     }
     cache = remote;
     await store.saveCache(remote);
@@ -398,7 +431,10 @@ class AppState extends ChangeNotifier {
       );
     }
     try {
-      final newSha = await sync.pushMain(newData, sha: oldSha.isEmpty ? null : oldSha);
+      final newSha = await sync.pushMain(
+        newData,
+        sha: oldSha.isEmpty ? null : oldSha,
+      );
       c.sha = newSha;
       c.fetchedAt = nowIsoStr();
       c.dirty = false;
@@ -424,7 +460,10 @@ class AppState extends ChangeNotifier {
     return '${n.year}${two(n.month)}${two(n.day)}_${two(n.hour)}${two(n.minute)}${two(n.second)}_${genRandomToken(6)}.json';
   }
 
-  Future<SaveResult> _submitPending({required String changeType, required RecordModel data}) async {
+  Future<SaveResult> _submitPending({
+    required String changeType,
+    required RecordModel data,
+  }) async {
     final cfg = config!;
     final apply = PendingApply(
       applyId: genUuid(),
@@ -448,7 +487,9 @@ class AppState extends ChangeNotifier {
         return const SaveResult(ok: true, synced: true, message: '已提交，等待管理员审核');
       } catch (e) {
         final msg = _errText(e);
-        outbox.add(OutboxItem(apply: apply, fileName: fileName, lastError: msg));
+        outbox.add(
+          OutboxItem(apply: apply, fileName: fileName, lastError: msg),
+        );
         await store.saveOutbox(outbox);
         notifyListeners();
         return SaveResult(
@@ -458,7 +499,9 @@ class AppState extends ChangeNotifier {
         );
       }
     }
-    outbox.add(OutboxItem(apply: apply, fileName: fileName, lastError: '尚未配置同步'));
+    outbox.add(
+      OutboxItem(apply: apply, fileName: fileName, lastError: '尚未配置同步'),
+    );
     await store.saveOutbox(outbox);
     notifyListeners();
     return const SaveResult(
@@ -468,9 +511,13 @@ class AppState extends ChangeNotifier {
     );
   }
 
-  Future<SaveResult> saveRecord(RecordModel draft, {required bool isNew}) async {
+  Future<SaveResult> saveRecord(
+    RecordModel draft, {
+    required bool isNew,
+  }) async {
     final cfg = config;
-    if (cfg == null) return const SaveResult(ok: false, synced: false, message: '尚未配置本机');
+    if (cfg == null)
+      return const SaveResult(ok: false, synced: false, message: '尚未配置本机');
     if (cfg.role == AppRole.viewer) {
       return const SaveResult(ok: false, synced: false, message: '只读访客不能修改记录');
     }
@@ -483,23 +530,34 @@ class AppState extends ChangeNotifier {
         updateTime: now,
         isDeleted: false,
       );
-      return _submitPending(changeType: isNew ? 'create' : 'update', data: data);
+      return _submitPending(
+        changeType: isNew ? 'create' : 'update',
+        data: data,
+      );
     }
 
     // 管理员：直接改正式库
     final current = cache?.data ?? MainData.empty();
-    final list = current.list.map((e) => RecordModel.fromJson(e.toJson())).toList();
+    final list = current.list
+        .map((e) => RecordModel.fromJson(e.toJson()))
+        .toList();
     if (isNew) {
-      list.add(draft.copyWith(
-        id: draft.id.isEmpty ? genUuid() : draft.id,
-        createTime: now,
-        updateTime: now,
-        isDeleted: false,
-      ));
+      list.add(
+        draft.copyWith(
+          id: draft.id.isEmpty ? genUuid() : draft.id,
+          createTime: now,
+          updateTime: now,
+          isDeleted: false,
+        ),
+      );
     } else {
       final idx = list.indexWhere((r) => r.id == draft.id);
       if (idx < 0) {
-        return const SaveResult(ok: false, synced: false, message: '原记录不存在，可能已被删除');
+        return const SaveResult(
+          ok: false,
+          synced: false,
+          message: '原记录不存在，可能已被删除',
+        );
       }
       final old = list[idx];
       list[idx] = draft.copyWith(
@@ -509,29 +567,42 @@ class AppState extends ChangeNotifier {
         isDeleted: old.isDeleted,
       );
     }
-    final newData = MainData(version: current.version + 1, updatedAt: now, list: list);
+    final newData = MainData(
+      version: current.version + 1,
+      updatedAt: now,
+      list: list,
+    );
     return _adminCommit(newData);
   }
 
   Future<SaveResult> deleteRecord(String id) async {
     final cfg = config;
-    if (cfg == null) return const SaveResult(ok: false, synced: false, message: '尚未配置本机');
+    if (cfg == null)
+      return const SaveResult(ok: false, synced: false, message: '尚未配置本机');
     if (cfg.role == AppRole.viewer) {
       return const SaveResult(ok: false, synced: false, message: '只读访客不能删除记录');
     }
     final current = cache?.data ?? MainData.empty();
     final idx = current.list.indexWhere((r) => r.id == id && !r.isDeleted);
-    if (idx < 0) return const SaveResult(ok: false, synced: false, message: '记录不存在或已被删除');
+    if (idx < 0)
+      return const SaveResult(ok: false, synced: false, message: '记录不存在或已被删除');
     final old = current.list[idx];
 
     if (cfg.role == AppRole.member) {
-      return _submitPending(changeType: 'delete', data: RecordModel.fromJson(old.toJson()));
+      return _submitPending(
+        changeType: 'delete',
+        data: RecordModel.fromJson(old.toJson()),
+      );
     }
 
     final now = nowIsoStr();
-    final list = current.list.map((e) => RecordModel.fromJson(e.toJson())).toList();
+    final list = current.list
+        .map((e) => RecordModel.fromJson(e.toJson()))
+        .toList();
     list[idx] = old.copyWith(isDeleted: true, updateTime: now);
-    return _adminCommit(MainData(version: current.version + 1, updatedAt: now, list: list));
+    return _adminCommit(
+      MainData(version: current.version + 1, updatedAt: now, list: list),
+    );
   }
 
   Future<SaveResult> restoreRecord(String id) async {
@@ -540,11 +611,16 @@ class AppState extends ChangeNotifier {
     }
     final current = cache?.data ?? MainData.empty();
     final idx = current.list.indexWhere((r) => r.id == id && r.isDeleted);
-    if (idx < 0) return const SaveResult(ok: false, synced: false, message: '回收站里没有这条记录');
+    if (idx < 0)
+      return const SaveResult(ok: false, synced: false, message: '回收站里没有这条记录');
     final now = nowIsoStr();
-    final list = current.list.map((e) => RecordModel.fromJson(e.toJson())).toList();
+    final list = current.list
+        .map((e) => RecordModel.fromJson(e.toJson()))
+        .toList();
     list[idx] = list[idx].copyWith(isDeleted: false, updateTime: now);
-    return _adminCommit(MainData(version: current.version + 1, updatedAt: now, list: list));
+    return _adminCommit(
+      MainData(version: current.version + 1, updatedAt: now, list: list),
+    );
   }
 
   Future<SaveResult> purgeRecord(String id) async {
@@ -553,11 +629,16 @@ class AppState extends ChangeNotifier {
     }
     final current = cache?.data ?? MainData.empty();
     final idx = current.list.indexWhere((r) => r.id == id && r.isDeleted);
-    if (idx < 0) return const SaveResult(ok: false, synced: false, message: '回收站里没有这条记录');
+    if (idx < 0)
+      return const SaveResult(ok: false, synced: false, message: '回收站里没有这条记录');
     final now = nowIsoStr();
-    final list = current.list.map((e) => RecordModel.fromJson(e.toJson())).toList();
+    final list = current.list
+        .map((e) => RecordModel.fromJson(e.toJson()))
+        .toList();
     list.removeAt(idx);
-    return _adminCommit(MainData(version: current.version + 1, updatedAt: now, list: list));
+    return _adminCommit(
+      MainData(version: current.version + 1, updatedAt: now, list: list),
+    );
   }
 
   // ---------- 审核 ----------
@@ -590,7 +671,12 @@ class AppState extends ChangeNotifier {
       notifyListeners();
       return '合并失败：$lastSyncError';
     }
-    final nc = MainCache(data: newData, sha: newSha, fetchedAt: nowIsoStr(), dirty: false);
+    final nc = MainCache(
+      data: newData,
+      sha: newSha,
+      fetchedAt: nowIsoStr(),
+      dirty: false,
+    );
     cache = nc;
     await store.saveCache(nc);
     pendingList = pendingList.where((e) => e.fileName != p.fileName).toList();
@@ -644,7 +730,9 @@ class AppState extends ChangeNotifier {
       final obj = jsonDecode(text);
       if (obj is! Map) return '内容不是有效的 JSON 对象';
       final map = obj.cast<String, dynamic>();
-      final dataMap = map['data'] is Map ? (map['data'] as Map).cast<String, dynamic>() : map;
+      final dataMap = map['data'] is Map
+          ? (map['data'] as Map).cast<String, dynamic>()
+          : map;
       if (dataMap['list'] is! List) return 'JSON 里没有找到记录列表 list';
       imported = MainData.fromJson(dataMap);
     } catch (e) {
@@ -652,7 +740,9 @@ class AppState extends ChangeNotifier {
     }
 
     final current = cache?.data ?? MainData.empty();
-    final list = current.list.map((e) => RecordModel.fromJson(e.toJson())).toList();
+    final list = current.list
+        .map((e) => RecordModel.fromJson(e.toJson()))
+        .toList();
     var changed = 0;
     for (final r in imported.list) {
       if (r.id.isEmpty || r.name.trim().isEmpty) continue;
@@ -666,7 +756,9 @@ class AppState extends ChangeNotifier {
     }
     if (changed == 0) return '没有可导入的有效记录（每条记录需要有 id 和姓名）';
     final now = nowIsoStr();
-    final res = await _adminCommit(MainData(version: current.version + 1, updatedAt: now, list: list));
+    final res = await _adminCommit(
+      MainData(version: current.version + 1, updatedAt: now, list: list),
+    );
     return res.synced ? null : res.message;
   }
 }

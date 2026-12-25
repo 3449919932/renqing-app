@@ -20,14 +20,19 @@ class GiteeFile {
   final String sha;
   final String content; // 原始 base64 文本（列表结果为空）
 
-  GiteeFile({required this.name, required this.path, required this.sha, this.content = ''});
+  GiteeFile({
+    required this.name,
+    required this.path,
+    required this.sha,
+    this.content = '',
+  });
 
   factory GiteeFile.fromJson(Map<String, dynamic> j) => GiteeFile(
-        name: (j['name'] ?? '').toString(),
-        path: (j['path'] ?? '').toString(),
-        sha: (j['sha'] ?? '').toString(),
-        content: (j['content'] ?? '').toString(),
-      );
+    name: (j['name'] ?? '').toString(),
+    path: (j['path'] ?? '').toString(),
+    sha: (j['sha'] ?? '').toString(),
+    content: (j['content'] ?? '').toString(),
+  );
 
   /// 解码文件内容为 UTF-8 文本。
   String decodedText() {
@@ -134,12 +139,49 @@ class GiteeClient {
     );
     final resp = await _send(() => _http.get(uri));
     if (resp.statusCode != 200) {
-      _fail(resp.statusCode, utf8.decode(resp.bodyBytes, allowMalformed: true),
-          hint: '请检查仓库地址 $owner/$repo 是否填写正确、Gitee 令牌是否有效');
+      _fail(
+        resp.statusCode,
+        utf8.decode(resp.bodyBytes, allowMalformed: true),
+        hint: '请检查仓库地址 $owner/$repo 是否填写正确、Gitee 令牌是否有效',
+      );
     }
     final obj = jsonDecode(utf8.decode(resp.bodyBytes));
     if (obj is! Map) throw GiteeApiException('Gitee 返回格式异常');
     return obj.cast<String, dynamic>();
+  }
+
+  /// 当前令牌对应的 Gitee 账号名。
+  Future<String> getCurrentLogin() async {
+    final uri = Uri.https(host, '/api/v5/user', <String, String>{
+      'access_token': token,
+    });
+    final resp = await _send(() => _http.get(uri));
+    if (resp.statusCode != 200) {
+      _fail(
+        resp.statusCode,
+        utf8.decode(resp.bodyBytes, allowMalformed: true),
+        hint: '请检查 Gitee 私人令牌是否有效',
+      );
+    }
+    final obj = jsonDecode(utf8.decode(resp.bodyBytes));
+    if (obj is! Map) throw GiteeApiException('Gitee 返回格式异常');
+    return (obj['login'] ?? '').toString();
+  }
+
+  /// 用令牌自动识别本机身份，不需要用户自己选：
+  /// 仓库拥有者/管理员 → admin；能推送 → member；只能读取 → viewer。
+  Future<String> detectRoleKey() async {
+    final login = await getCurrentLogin();
+    if (login.isNotEmpty && login.toLowerCase() == owner.toLowerCase())
+      return 'admin';
+    final info = await getRepoInfo();
+    final perm = info['permission'];
+    if (perm is Map) {
+      if (perm['admin'] == true) return 'admin';
+      if (perm['push'] == true) return 'member';
+      return 'viewer';
+    }
+    return 'viewer';
   }
 
   /// 获取单个文件；文件不存在（404）返回 null；仓库/分支不存在也会走 404。
@@ -147,7 +189,8 @@ class GiteeClient {
     final uri = _contentsUri(pathInRepo, <String, String>{'ref': ref});
     final resp = await _send(() => _http.get(uri));
     if (resp.statusCode == 404) return null;
-    if (resp.statusCode != 200) _fail(resp.statusCode, utf8.decode(resp.bodyBytes, allowMalformed: true));
+    if (resp.statusCode != 200)
+      _fail(resp.statusCode, utf8.decode(resp.bodyBytes, allowMalformed: true));
     final obj = jsonDecode(utf8.decode(resp.bodyBytes));
     if (obj is List) {
       // 返回了目录列表而不是文件
@@ -160,11 +203,15 @@ class GiteeClient {
   }
 
   /// 列出目录下所有 .json 文件；目录/分支不存在（404）返回空列表。
-  Future<List<GiteeFile>> listDir(String pathInRepo, {required String ref}) async {
+  Future<List<GiteeFile>> listDir(
+    String pathInRepo, {
+    required String ref,
+  }) async {
     final uri = _contentsUri(pathInRepo, <String, String>{'ref': ref});
     final resp = await _send(() => _http.get(uri));
     if (resp.statusCode == 404) return <GiteeFile>[];
-    if (resp.statusCode != 200) _fail(resp.statusCode, utf8.decode(resp.bodyBytes, allowMalformed: true));
+    if (resp.statusCode != 200)
+      _fail(resp.statusCode, utf8.decode(resp.bodyBytes, allowMalformed: true));
     final obj = jsonDecode(utf8.decode(resp.bodyBytes));
     if (obj is! List) return <GiteeFile>[];
     final out = <GiteeFile>[];
@@ -177,7 +224,9 @@ class GiteeClient {
     return out;
   }
 
-  /// 新建或更新文件，返回新文件 sha（若响应未带则重新查询）。
+  /// 写入文件（自动新建或更新），返回新文件 sha。
+  /// 关键：每次写入前都先向 Gitee 读取最新 sha，不再信任本地缓存的旧 sha；
+  /// 遇到 Blob SHA / 冲突错误时重新取一次 sha 再重试一次。
   Future<String> putFile({
     required String pathInRepo,
     required String contentText,
@@ -188,40 +237,58 @@ class GiteeClient {
     String? committerEmail,
   }) async {
     final uri = _contentsUri(pathInRepo, const <String, String>{});
-    final body = <String, dynamic>{
+    final headers = const <String, String>{
+      'Content-Type': 'application/json; charset=utf-8',
+    };
+    final baseBody = <String, dynamic>{
       'content': base64Encode(utf8.encode(contentText)),
       'message': message,
       'branch': branch,
-      if (sha != null && sha.isNotEmpty) 'sha': sha,
     };
-    // Gitee v5：新建文件用 POST，更新文件用 PUT（并带 sha）。
-    // 之前一律用 PUT，空仓库首次写 data/main.json 会被 Gitee 以 400「请求参数有误」拒绝。
-    final isCreate = sha == null || sha.isEmpty;
-    final headers = const <String, String>{'Content-Type': 'application/json; charset=utf-8'};
-    var resp = await _send(() => isCreate
-        ? _http.post(uri, headers: headers, body: jsonEncode(body))
-        : _http.put(uri, headers: headers, body: jsonEncode(body)));
-    if (isCreate && (resp.statusCode == 400 || resp.statusCode == 409 || resp.statusCode == 422)) {
-      // 情况 A：仓库里其实已经有这个文件（例如本机 sha 丢失、旧版遗留），
-      // POST 新建会被 Gitee 拒绝并返回「Blob SHA does not match」。
-      // 此时先读出远端真实 sha，再按“更新文件”PUT 重试，自动对齐。
+
+    Future<http.Response> sendWithLatestSha({int attempt = 0}) async {
       GiteeFile? existing;
       try {
         existing = await getFile(pathInRepo, ref: branch);
       } catch (_) {
         existing = null;
       }
-      if (existing != null && existing.sha.isNotEmpty) {
-        final updateBody = Map<String, dynamic>.from(body)..['sha'] = existing.sha;
-        resp = await _send(() => _http.put(uri, headers: headers, body: jsonEncode(updateBody)));
-      } else if (resp.statusCode == 400 && branch.isNotEmpty) {
-        // 情况 B：空仓库可能还没生成分支，去掉 branch 再试一次（Gitee 会落到默认分支）
-        final retryBody = Map<String, dynamic>.from(body)..remove('branch');
-        resp = await _send(() => _http.post(uri, headers: headers, body: jsonEncode(retryBody)));
+      final currentSha = existing?.sha ?? '';
+      http.Response resp;
+      if (currentSha.isNotEmpty) {
+        final body = Map<String, dynamic>.from(baseBody)..['sha'] = currentSha;
+        resp = await _send(
+          () => _http.put(uri, headers: headers, body: jsonEncode(body)),
+        );
+      } else {
+        resp = await _send(
+          () => _http.post(uri, headers: headers, body: jsonEncode(baseBody)),
+        );
+        // 空仓库可能还没生成分支：去掉 branch 再试一次（Gitee 落到默认分支）
+        if (resp.statusCode == 400 && branch.isNotEmpty) {
+          final retryBody = Map<String, dynamic>.from(baseBody)
+            ..remove('branch');
+          resp = await _send(
+            () =>
+                _http.post(uri, headers: headers, body: jsonEncode(retryBody)),
+          );
+        }
       }
+      final ok = resp.statusCode == 200 || resp.statusCode == 201;
+      if (!ok && attempt == 0) {
+        // 文件可能刚被创建/更新导致 sha 变化：重新读取最新 sha 再试一次
+        return sendWithLatestSha(attempt: 1);
+      }
+      return resp;
     }
+
+    final resp = await sendWithLatestSha();
     if (resp.statusCode != 200 && resp.statusCode != 201) {
-      _fail(resp.statusCode, utf8.decode(resp.bodyBytes, allowMalformed: true));
+      _fail(
+        resp.statusCode,
+        utf8.decode(resp.bodyBytes, allowMalformed: true),
+        hint: '写入 $pathInRepo（分支 $branch）失败',
+      );
     }
     try {
       final obj = jsonDecode(utf8.decode(resp.bodyBytes));
@@ -246,6 +313,12 @@ class GiteeClient {
     required String message,
     required String branch,
   }) async {
+    // 删除前也先取最新 sha，避免列表缓存过期导致 Blob SHA 不匹配
+    String deleteSha = sha;
+    try {
+      final existing = await getFile(pathInRepo, ref: branch);
+      if (existing != null && existing.sha.isNotEmpty) deleteSha = existing.sha;
+    } catch (_) {}
     final encodedPath = pathInRepo
         .split('/')
         .where((e) => e.isNotEmpty)
@@ -256,7 +329,7 @@ class GiteeClient {
       '/api/v5/repos/${Uri.encodeComponent(owner)}/${Uri.encodeComponent(repo)}/contents/$encodedPath',
       <String, String>{
         'access_token': token,
-        'sha': sha,
+        'sha': deleteSha,
         'message': message,
         'branch': branch,
       },
@@ -268,31 +341,45 @@ class GiteeClient {
   }
 
   /// 创建分支（若已存在则忽略）。Gitee v5：refs=来源分支，branch_name=新分支名。
-  Future<bool> createBranch({required String newBranch, required String fromBranch}) async {
+  Future<bool> createBranch({
+    required String newBranch,
+    required String fromBranch,
+  }) async {
     final uri = Uri.https(
       host,
       '/api/v5/repos/${Uri.encodeComponent(owner)}/${Uri.encodeComponent(repo)}/branches',
       const <String, String>{},
     );
-    final resp = await _send(() => _http.post(
-          uri,
-          headers: const <String, String>{'Content-Type': 'application/json; charset=utf-8'},
-          body: jsonEncode(<String, dynamic>{
-            'access_token': token,
-            'refs': fromBranch,
-            'branch_name': newBranch,
-          }),
-        ));
+    final resp = await _send(
+      () => _http.post(
+        uri,
+        headers: const <String, String>{
+          'Content-Type': 'application/json; charset=utf-8',
+        },
+        body: jsonEncode(<String, dynamic>{
+          'access_token': token,
+          'refs': fromBranch,
+          'branch_name': newBranch,
+        }),
+      ),
+    );
     if (resp.statusCode == 200 || resp.statusCode == 201) return true;
-    if (resp.statusCode == 400 || resp.statusCode == 422 || resp.statusCode == 409) {
+    if (resp.statusCode == 400 ||
+        resp.statusCode == 422 ||
+        resp.statusCode == 409) {
       // 可能已存在；具体由后续写文件时再判断
       final text = utf8.decode(resp.bodyBytes, allowMalformed: true);
-      if (text.contains('already exists') || text.contains('已存在') || text.contains('branch_name')) {
+      if (text.contains('already exists') ||
+          text.contains('已存在') ||
+          text.contains('branch_name')) {
         return false;
       }
     }
     if (resp.statusCode == 404) {
-      throw GiteeApiException('创建 pending 分支失败：仓库或来源分支 main 不存在（404）', statusCode: 404);
+      throw GiteeApiException(
+        '创建 pending 分支失败：仓库或来源分支 main 不存在（404）',
+        statusCode: 404,
+      );
     }
     _fail(resp.statusCode, utf8.decode(resp.bodyBytes, allowMalformed: true));
   }

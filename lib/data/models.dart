@@ -66,7 +66,8 @@ class RecordModel {
   bool get isDue => !isDeleted && balance > 0;
 
   /// 已回礼：已还清或我方多送。
-  bool get isDone => !isDeleted && balance <= 0 && (moneyIn > 0 || moneyBack > 0);
+  bool get isDone =>
+      !isDeleted && balance <= 0 && (moneyIn > 0 || moneyBack > 0);
 
   String get statusLabel {
     if (balance > 0) {
@@ -115,19 +116,19 @@ class RecordModel {
   }
 
   Map<String, dynamic> toJson() => <String, dynamic>{
-        'id': id,
-        'name': name,
-        'relation': relation,
-        'event': event,
-        'eventDate': eventDate,
-        'moneyIn': moneyIn,
-        'moneyBack': moneyBack,
-        'backDate': backDate,
-        'remark': remark,
-        'createTime': createTime,
-        'updateTime': updateTime,
-        'isDeleted': isDeleted,
-      };
+    'id': id,
+    'name': name,
+    'relation': relation,
+    'event': event,
+    'eventDate': eventDate,
+    'moneyIn': moneyIn,
+    'moneyBack': moneyBack,
+    'backDate': backDate,
+    'remark': remark,
+    'createTime': createTime,
+    'updateTime': updateTime,
+    'isDeleted': isDeleted,
+  };
 
   factory RecordModel.fromJson(Map<String, dynamic> j) {
     int asInt(dynamic v) {
@@ -159,26 +160,34 @@ class MainData {
   String updatedAt;
   List<RecordModel> list;
 
-  MainData({required this.version, required this.updatedAt, required this.list});
+  MainData({
+    required this.version,
+    required this.updatedAt,
+    required this.list,
+  });
 
-  factory MainData.empty() => MainData(version: 1, updatedAt: nowIso(), list: <RecordModel>[]);
+  factory MainData.empty() =>
+      MainData(version: 1, updatedAt: nowIso(), list: <RecordModel>[]);
 
   Map<String, dynamic> toJson() => <String, dynamic>{
-        'version': version,
-        'updatedAt': updatedAt,
-        'list': list.map((e) => e.toJson()).toList(),
-      };
+    'version': version,
+    'updatedAt': updatedAt,
+    'list': list.map((e) => e.toJson()).toList(),
+  };
 
   factory MainData.fromJson(Map<String, dynamic> j) {
     final rawList = j['list'];
     final records = <RecordModel>[];
     if (rawList is List) {
       for (final item in rawList) {
-        if (item is Map) records.add(RecordModel.fromJson(item.cast<String, dynamic>()));
+        if (item is Map)
+          records.add(RecordModel.fromJson(item.cast<String, dynamic>()));
       }
     }
     return MainData(
-      version: (j['version'] is num) ? (j['version'] as num).toInt() : int.tryParse('${j['version']}') ?? 0,
+      version: (j['version'] is num)
+          ? (j['version'] as num).toInt()
+          : int.tryParse('${j['version']}') ?? 0,
       updatedAt: (j['updatedAt'] ?? '').toString(),
       list: records,
     );
@@ -204,13 +213,13 @@ class PendingApply {
   });
 
   Map<String, dynamic> toJson() => <String, dynamic>{
-        'applyId': applyId,
-        'submitUser': submitUser,
-        'submitTime': submitTime,
-        'changeType': changeType,
-        'baseVersion': baseVersion,
-        'data': data.toJson(),
-      };
+    'applyId': applyId,
+    'submitUser': submitUser,
+    'submitTime': submitTime,
+    'changeType': changeType,
+    'baseVersion': baseVersion,
+    'data': data.toJson(),
+  };
 
   factory PendingApply.fromJson(Map<String, dynamic> j) {
     final d = j['data'];
@@ -219,16 +228,20 @@ class PendingApply {
       submitUser: (j['submitUser'] ?? '').toString(),
       submitTime: (j['submitTime'] ?? '').toString(),
       changeType: (j['changeType'] ?? 'update').toString(),
-      baseVersion: (j['baseVersion'] is num) ? (j['baseVersion'] as num).toInt() : 0,
-      data: d is Map ? RecordModel.fromJson(d.cast<String, dynamic>()) : RecordModel(
-        id: '',
-        name: '',
-        eventDate: '',
-        moneyIn: 0,
-        moneyBack: 0,
-        createTime: '',
-        updateTime: '',
-      ),
+      baseVersion: (j['baseVersion'] is num)
+          ? (j['baseVersion'] as num).toInt()
+          : 0,
+      data: d is Map
+          ? RecordModel.fromJson(d.cast<String, dynamic>())
+          : RecordModel(
+              id: '',
+              name: '',
+              eventDate: '',
+              moneyIn: 0,
+              moneyBack: 0,
+              createTime: '',
+              updateTime: '',
+            ),
     );
   }
 }
@@ -258,26 +271,26 @@ class AppConfig {
   String get repoFull => '$owner/$repo';
 
   Map<String, dynamic> toJson() => <String, dynamic>{
-        'role': role.key,
-        'nickname': nickname,
-        'owner': owner,
-        'repo': repo,
-        'mainBranch': mainBranch,
-        'viewHash': viewHash,
-        'editHash': editHash,
-        'recycleHash': recycleHash,
-      };
+    'role': role.key,
+    'nickname': nickname,
+    'owner': owner,
+    'repo': repo,
+    'mainBranch': mainBranch,
+    'viewHash': viewHash,
+    'editHash': editHash,
+    'recycleHash': recycleHash,
+  };
 
   factory AppConfig.fromJson(Map<String, dynamic> j) => AppConfig(
-        role: AppRole.parse(j['role'] as String?),
-        nickname: (j['nickname'] ?? '').toString(),
-        owner: (j['owner'] ?? '').toString(),
-        repo: (j['repo'] ?? '').toString(),
-        mainBranch: (j['mainBranch'] ?? '').toString(),
-        viewHash: (j['viewHash'] ?? '').toString(),
-        editHash: j['editHash'] as String?,
-        recycleHash: j['recycleHash'] as String?,
-      );
+    role: AppRole.parse(j['role'] as String?),
+    nickname: (j['nickname'] ?? '').toString(),
+    owner: (j['owner'] ?? '').toString(),
+    repo: (j['repo'] ?? '').toString(),
+    mainBranch: (j['mainBranch'] ?? '').toString(),
+    viewHash: (j['viewHash'] ?? '').toString(),
+    editHash: j['editHash'] as String?,
+    recycleHash: j['recycleHash'] as String?,
+  );
 }
 
 /// 本地缓存的正式库（带远端 sha）。
@@ -295,16 +308,18 @@ class MainCache {
   });
 
   Map<String, dynamic> toJson() => <String, dynamic>{
-        'data': data.toJson(),
-        'sha': sha,
-        'fetchedAt': fetchedAt,
-        'dirty': dirty,
-      };
+    'data': data.toJson(),
+    'sha': sha,
+    'fetchedAt': fetchedAt,
+    'dirty': dirty,
+  };
 
   factory MainCache.fromJson(Map<String, dynamic> j) {
     final d = j['data'];
     return MainCache(
-      data: d is Map ? MainData.fromJson(d.cast<String, dynamic>()) : MainData.empty(),
+      data: d is Map
+          ? MainData.fromJson(d.cast<String, dynamic>())
+          : MainData.empty(),
       sha: (j['sha'] ?? '').toString(),
       fetchedAt: (j['fetchedAt'] ?? '').toString(),
       dirty: j['dirty'] == true,
@@ -318,19 +333,23 @@ class OutboxItem {
   String fileName;
   String lastError;
 
-  OutboxItem({required this.apply, required this.fileName, this.lastError = ''});
+  OutboxItem({
+    required this.apply,
+    required this.fileName,
+    this.lastError = '',
+  });
 
   Map<String, dynamic> toJson() => <String, dynamic>{
-        'apply': apply.toJson(),
-        'fileName': fileName,
-        'lastError': lastError,
-      };
+    'apply': apply.toJson(),
+    'fileName': fileName,
+    'lastError': lastError,
+  };
 
   factory OutboxItem.fromJson(Map<String, dynamic> j) => OutboxItem(
-        apply: PendingApply.fromJson((j['apply'] as Map).cast<String, dynamic>()),
-        fileName: (j['fileName'] ?? '').toString(),
-        lastError: (j['lastError'] ?? '').toString(),
-      );
+    apply: PendingApply.fromJson((j['apply'] as Map).cast<String, dynamic>()),
+    fileName: (j['fileName'] ?? '').toString(),
+    lastError: (j['lastError'] ?? '').toString(),
+  );
 }
 
 /// 管理员拉取到的待审申请（带远端文件信息）。
@@ -339,5 +358,9 @@ class PendingRemote {
   String fileName;
   String sha;
 
-  PendingRemote({required this.apply, required this.fileName, required this.sha});
+  PendingRemote({
+    required this.apply,
+    required this.fileName,
+    required this.sha,
+  });
 }

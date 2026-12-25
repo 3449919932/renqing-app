@@ -22,18 +22,30 @@ class SyncService {
   static const String pendingDir = 'pending';
   static const String pendingBranch = 'pending';
 
-  SyncService({required this.client, required this.keyBytes, required this.mainBranch});
+  SyncService({
+    required this.client,
+    required this.keyBytes,
+    required this.mainBranch,
+  });
 
   Future<MainCache?> pullMain() async {
     final f = await client.getFile(mainPath, ref: mainBranch);
     if (f == null) return null;
-    final map = await CryptoService.decryptEnvelope(f.decodedText(), keyBytes, expectedAad: 'main');
+    final map = await CryptoService.decryptEnvelope(
+      f.decodedText(),
+      keyBytes,
+      expectedAad: 'main',
+    );
     final data = MainData.fromJson(map);
     return MainCache(data: data, sha: f.sha, fetchedAt: nowIsoStr());
   }
 
   Future<String> pushMain(MainData data, {String? sha}) async {
-    final env = await CryptoService.encryptEnvelope(data.toJson(), keyBytes, aad: 'main');
+    final env = await CryptoService.encryptEnvelope(
+      data.toJson(),
+      keyBytes,
+      aad: 'main',
+    );
     return client.putFile(
       pathInRepo: mainPath,
       contentText: env,
@@ -44,7 +56,11 @@ class SyncService {
   }
 
   Future<String> submitPending(PendingApply apply, String fileName) async {
-    final env = await CryptoService.encryptEnvelope(apply.toJson(), keyBytes, aad: 'pending');
+    final env = await CryptoService.encryptEnvelope(
+      apply.toJson(),
+      keyBytes,
+      aad: 'pending',
+    );
     return client.putFile(
       pathInRepo: '$pendingDir/$fileName',
       contentText: env,
@@ -59,9 +75,16 @@ class SyncService {
     var skipped = 0;
     for (final f in files) {
       try {
-        final full = await client.getFile('$pendingDir/${f.name}', ref: pendingBranch);
+        final full = await client.getFile(
+          '$pendingDir/${f.name}',
+          ref: pendingBranch,
+        );
         if (full == null) continue;
-        final map = await CryptoService.decryptEnvelope(full.decodedText(), keyBytes, expectedAad: 'pending');
+        final map = await CryptoService.decryptEnvelope(
+          full.decodedText(),
+          keyBytes,
+          expectedAad: 'pending',
+        );
         final apply = PendingApply.fromJson(map);
         items.add(PendingRemote(apply: apply, fileName: f.name, sha: full.sha));
       } on FormatException {

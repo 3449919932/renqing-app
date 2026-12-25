@@ -59,7 +59,8 @@ class _LockScreenState extends State<LockScreen> {
     final ok = await showConfirmDialog(
       context,
       title: '重新配置本机？',
-      message: '只会清除这台手机上的密码、令牌和本地缓存，需要重新填写配置。\n\n仓库里的加密数据不会被删除，用正确的同步密钥重新连接后就能看到。',
+      message:
+          '只会清除这台手机上的密码、令牌和本地缓存，需要重新填写配置。\n\n仓库里的加密数据不会被删除，用正确的同步密钥重新连接后就能看到。',
       confirmText: '重新配置',
       danger: true,
     );
@@ -91,17 +92,39 @@ class _LockScreenState extends State<LockScreen> {
                     ),
                     borderRadius: BorderRadius.circular(30),
                     boxShadow: const <BoxShadow>[
-                      BoxShadow(color: Color(0x33A91F17), blurRadius: 24, offset: Offset(0, 10)),
+                      BoxShadow(
+                        color: Color(0x33A91F17),
+                        blurRadius: 24,
+                        offset: Offset(0, 10),
+                      ),
                     ],
                   ),
                   child: const Center(
-                    child: Text('情', style: TextStyle(fontSize: 54, fontWeight: FontWeight.w900, color: Colors.white)),
+                    child: Text(
+                      '情',
+                      style: TextStyle(
+                        fontSize: 54,
+                        fontWeight: FontWeight.w900,
+                        color: Colors.white,
+                      ),
+                    ),
                   ),
                 ),
                 const SizedBox(height: 22),
-                const Text('人情簿', style: TextStyle(fontSize: 38, fontWeight: FontWeight.w900, color: AppColors.ink, letterSpacing: 4)),
+                const Text(
+                  '人情簿',
+                  style: TextStyle(
+                    fontSize: 38,
+                    fontWeight: FontWeight.w900,
+                    color: AppColors.ink,
+                    letterSpacing: 4,
+                  ),
+                ),
                 const SizedBox(height: 8),
-                const Text('家里的礼尚往来，都记在这里', style: TextStyle(fontSize: 17, color: AppColors.inkSub)),
+                const Text(
+                  '家里的礼尚往来，都记在这里',
+                  style: TextStyle(fontSize: 17, color: AppColors.inkSub),
+                ),
                 const SizedBox(height: 38),
                 Container(
                   padding: const EdgeInsets.all(20),
@@ -112,7 +135,13 @@ class _LockScreenState extends State<LockScreen> {
                   ),
                   child: Column(
                     children: <Widget>[
-                      const Text('请输入查看密码', style: TextStyle(fontSize: 19, fontWeight: FontWeight.w700)),
+                      const Text(
+                        '请输入查看密码',
+                        style: TextStyle(
+                          fontSize: 19,
+                          fontWeight: FontWeight.w700,
+                        ),
+                      ),
                       const SizedBox(height: 14),
                       PasswordField(
                         controller: _pwd,
@@ -124,13 +153,23 @@ class _LockScreenState extends State<LockScreen> {
                       GradientButton(
                         label: '进入',
                         busy: _busy,
-                        colors: const <Color>[AppColors.redLight, AppColors.redDark],
+                        colors: const <Color>[
+                          AppColors.redLight,
+                          AppColors.redDark,
+                        ],
                         onPressed: _busy ? null : _unlock,
                       ),
                       if (_error != null)
                         Padding(
                           padding: const EdgeInsets.only(top: 12),
-                          child: Text(_error!, style: const TextStyle(fontSize: 16, color: AppColors.red, fontWeight: FontWeight.w700)),
+                          child: Text(
+                            _error!,
+                            style: const TextStyle(
+                              fontSize: 16,
+                              color: AppColors.red,
+                              fontWeight: FontWeight.w700,
+                            ),
+                          ),
                         ),
                     ],
                   ),
@@ -140,12 +179,23 @@ class _LockScreenState extends State<LockScreen> {
                   Text(
                     '本机：${cfg.nickname} · ${cfg.role.label}\n仓库：${cfg.owner}/${cfg.repo}',
                     textAlign: TextAlign.center,
-                    style: const TextStyle(fontSize: 14, color: AppColors.inkMuted, height: 1.6),
+                    style: const TextStyle(
+                      fontSize: 14,
+                      color: AppColors.inkMuted,
+                      height: 1.6,
+                    ),
                   ),
                 const SizedBox(height: 18),
                 TextButton(
                   onPressed: _busy ? null : _reset,
-                  child: const Text('重新配置本机', style: TextStyle(fontSize: 15, color: AppColors.inkSub, decoration: TextDecoration.underline)),
+                  child: const Text(
+                    '重新配置本机',
+                    style: TextStyle(
+                      fontSize: 15,
+                      color: AppColors.inkSub,
+                      decoration: TextDecoration.underline,
+                    ),
+                  ),
                 ),
               ],
             ),

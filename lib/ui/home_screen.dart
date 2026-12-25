@@ -37,12 +37,15 @@ class _HomeScreenState extends State<HomeScreen> {
     if (!mounted) return;
     if (ok) {
       if (app.skippedPending > 0) {
-        showAppSnack(context, '同步完成，但有 ${app.skippedPending} 个待审文件无法解密，已跳过（可能来自其他密钥的设备）');
+        showAppSnack(
+          context,
+          '同步完成，但有 ${app.skippedPending} 个待审文件无法解密，已跳过（可能来自其他密钥的设备）',
+        );
       } else {
         showAppSnack(context, '同步完成');
       }
     } else {
-      showAppSnack(context, app.lastSyncError ?? '同步失败，请检查网络', error: true);
+      showAppSnack(context, '同步没成功，请检查网络后再点重试（详细原因在“设置 → 同步诊断”）', error: true);
     }
   }
 
@@ -73,14 +76,23 @@ class _HomeScreenState extends State<HomeScreen> {
               title: '人情簿',
               leading: TopTextButton(
                 label: '设置',
-                onTap: () => Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => const SettingsScreen())),
+                onTap: () => Navigator.of(context).push(
+                  MaterialPageRoute<void>(
+                    builder: (_) => const SettingsScreen(),
+                  ),
+                ),
               ),
               trailing: TopTextButton(
                 label: '功能',
                 onTap: () => _scaffoldKey.currentState?.openEndDrawer(),
               ),
             ),
-            if (app.syncing) const LinearProgressIndicator(minHeight: 2, color: AppColors.red, backgroundColor: AppColors.border),
+            if (app.syncing)
+              const LinearProgressIndicator(
+                minHeight: 2,
+                color: AppColors.red,
+                backgroundColor: AppColors.border,
+              ),
             Expanded(
               child: RefreshIndicator(
                 color: AppColors.red,
@@ -91,12 +103,22 @@ class _HomeScreenState extends State<HomeScreen> {
                   children: <Widget>[
                     Text(
                       _dateLine(),
-                      style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w700, color: AppColors.inkSub, letterSpacing: 0.5),
+                      style: const TextStyle(
+                        fontSize: 17,
+                        fontWeight: FontWeight.w700,
+                        color: AppColors.inkSub,
+                        letterSpacing: 0.5,
+                      ),
                     ),
                     const SizedBox(height: 6),
                     const Text(
                       '礼尚往来，记在心上',
-                      style: TextStyle(fontSize: 26, fontWeight: FontWeight.w900, color: AppColors.ink, letterSpacing: 1.0),
+                      style: TextStyle(
+                        fontSize: 26,
+                        fontWeight: FontWeight.w900,
+                        color: AppColors.ink,
+                        letterSpacing: 1.0,
+                      ),
                     ),
                     const SizedBox(height: 22),
 
@@ -113,19 +135,41 @@ class _HomeScreenState extends State<HomeScreen> {
                         icon: Icons.cloud_off_outlined,
                         color: AppColors.red,
                         bg: AppColors.redSoft,
-                        text: '上次同步失败：${app.lastSyncError}',
+                        text: '上次同步没成功，点这里重试（详细原因在“设置 → 同步诊断”）',
                         actionLabel: '重试',
                         onTap: _doRefresh,
+                      ),
+                    if (isAdmin && app.pendingCount > 0)
+                      _NoticeBanner(
+                        icon: Icons.fact_check_outlined,
+                        color: AppColors.amber,
+                        bg: AppColors.amberSoft,
+                        text: '有 ${app.pendingCount} 条修改等您审核，点这里去审核',
+                        actionLabel: '去审核',
+                        onTap: () => Navigator.of(context).push(
+                          MaterialPageRoute<void>(
+                            builder: (_) => const ReviewScreen(),
+                          ),
+                        ),
                       ),
 
                     _HomeBigButton(
                       label: '待回礼',
-                      sub: dueCount == 0 ? '没有待回礼的账' : '还有 $dueCount 笔 · 共 ${fmtYuan(dueTotal)}',
+                      sub: dueCount == 0
+                          ? '没有待回礼的账'
+                          : '还有 $dueCount 笔 · 共 ${fmtYuan(dueTotal)}',
                       icon: Icons.redeem_outlined,
-                      colors: const <Color>[AppColors.redLight, AppColors.redDark],
+                      colors: const <Color>[
+                        AppColors.redLight,
+                        AppColors.redDark,
+                      ],
                       shadow: const Color(0x40A91F17),
                       onTap: () {
-                        Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => const DueListScreen()));
+                        Navigator.of(context).push(
+                          MaterialPageRoute<void>(
+                            builder: (_) => const DueListScreen(),
+                          ),
+                        );
                       },
                     ),
                     const SizedBox(height: 18),
@@ -133,10 +177,17 @@ class _HomeScreenState extends State<HomeScreen> {
                       label: '已回礼',
                       sub: doneCount == 0 ? '还没有回礼记录' : '已经回了 $doneCount 笔',
                       icon: Icons.check_circle_outline,
-                      colors: const <Color>[AppColors.greenLight, AppColors.greenDark],
+                      colors: const <Color>[
+                        AppColors.greenLight,
+                        AppColors.greenDark,
+                      ],
                       shadow: const Color(0x4020684B),
                       onTap: () {
-                        Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => const DoneListScreen()));
+                        Navigator.of(context).push(
+                          MaterialPageRoute<void>(
+                            builder: (_) => const DoneListScreen(),
+                          ),
+                        );
                       },
                     ),
                     const SizedBox(height: 26),
@@ -146,22 +197,39 @@ class _HomeScreenState extends State<HomeScreen> {
                         children: <Widget>[
                           Text(
                             '本机身份：${app.config?.nickname ?? ''} · ${app.role.label}',
-                            style: const TextStyle(fontSize: 14, color: AppColors.inkSub, fontWeight: FontWeight.w600),
+                            style: const TextStyle(
+                              fontSize: 14,
+                              color: AppColors.inkSub,
+                              fontWeight: FontWeight.w600,
+                            ),
                           ),
                           const SizedBox(height: 4),
                           Text(
                             app.lastSyncAt == null || app.lastSyncAt!.isEmpty
                                 ? '尚未同步 · 下拉可刷新'
                                 : '上次同步：${app.lastSyncAt!.substring(0, 16).replaceAll('T', ' ')} · 下拉可刷新',
-                            style: const TextStyle(fontSize: 13, color: AppColors.inkMuted),
+                            style: const TextStyle(
+                              fontSize: 13,
+                              color: AppColors.inkMuted,
+                            ),
                           ),
                           const SizedBox(height: 4),
                           const Row(
                             mainAxisSize: MainAxisSize.min,
                             children: <Widget>[
-                              Icon(Icons.lock_outline, size: 13, color: AppColors.inkMuted),
+                              Icon(
+                                Icons.lock_outline,
+                                size: 13,
+                                color: AppColors.inkMuted,
+                              ),
                               SizedBox(width: 4),
-                              Text('数据加密存放在自己的 Gitee 私有仓库', style: TextStyle(fontSize: 13, color: AppColors.inkMuted)),
+                              Text(
+                                '数据加密存放在自己的 Gitee 私有仓库',
+                                style: TextStyle(
+                                  fontSize: 13,
+                                  color: AppColors.inkMuted,
+                                ),
+                              ),
                             ],
                           ),
                         ],
@@ -172,7 +240,11 @@ class _HomeScreenState extends State<HomeScreen> {
                       const Center(
                         child: Text(
                           '只读模式：可查看全部记录，不能新增或修改',
-                          style: TextStyle(fontSize: 14, color: AppColors.inkSub, fontWeight: FontWeight.w700),
+                          style: TextStyle(
+                            fontSize: 14,
+                            color: AppColors.inkSub,
+                            fontWeight: FontWeight.w700,
+                          ),
                         ),
                       ),
                     ],
@@ -202,40 +274,74 @@ class _HomeScreenState extends State<HomeScreen> {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: <Widget>[
-                  const Text('功能', style: TextStyle(fontSize: 30, fontWeight: FontWeight.w900, color: AppColors.ink)),
+                  const Text(
+                    '功能',
+                    style: TextStyle(
+                      fontSize: 30,
+                      fontWeight: FontWeight.w900,
+                      color: AppColors.ink,
+                    ),
+                  ),
                   const SizedBox(height: 8),
                   Row(
                     children: <Widget>[
                       Container(
-                        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-                        decoration: BoxDecoration(color: AppColors.redSoft, borderRadius: BorderRadius.circular(999)),
-                        child: Text(app.role.label, style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w800, color: AppColors.red)),
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 10,
+                          vertical: 4,
+                        ),
+                        decoration: BoxDecoration(
+                          color: AppColors.redSoft,
+                          borderRadius: BorderRadius.circular(999),
+                        ),
+                        child: Text(
+                          app.role.label,
+                          style: const TextStyle(
+                            fontSize: 14,
+                            fontWeight: FontWeight.w800,
+                            color: AppColors.red,
+                          ),
+                        ),
                       ),
                       const SizedBox(width: 8),
                       Expanded(
                         child: Text(
                           app.config?.nickname ?? '',
                           overflow: TextOverflow.ellipsis,
-                          style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w700, color: AppColors.ink),
+                          style: const TextStyle(
+                            fontSize: 16,
+                            fontWeight: FontWeight.w700,
+                            color: AppColors.ink,
+                          ),
                         ),
                       ),
                     ],
                   ),
                   const SizedBox(height: 6),
-                  Text(app.config?.repoFull ?? '', style: const TextStyle(fontSize: 13, color: AppColors.inkMuted)),
+                  Text(
+                    app.config?.repoFull ?? '',
+                    style: const TextStyle(
+                      fontSize: 13,
+                      color: AppColors.inkMuted,
+                    ),
+                  ),
                 ],
               ),
             ),
             const Divider(height: 1, color: AppColors.border),
             Expanded(
               child: ListView(
-                padding: const EdgeInsets.symmetric(vertical: 10, horizontal: 10),
+                padding: const EdgeInsets.symmetric(
+                  vertical: 10,
+                  horizontal: 10,
+                ),
                 children: <Widget>[
                   if (canEdit)
                     _DrawerItem(
                       icon: Icons.add_circle_outline,
                       label: '新增记录',
-                      onTap: () => _closeDrawerAndPush(const EditScreen(isNew: true)),
+                      onTap: () =>
+                          _closeDrawerAndPush(const EditScreen(isNew: true)),
                     ),
                   if (isAdmin)
                     _DrawerItem(
@@ -268,7 +374,8 @@ class _HomeScreenState extends State<HomeScreen> {
                     _DrawerItem(
                       icon: Icons.import_export,
                       label: '导入导出',
-                      onTap: () => _closeDrawerAndPush(const ImportExportScreen()),
+                      onTap: () =>
+                          _closeDrawerAndPush(const ImportExportScreen()),
                     ),
                   _DrawerItem(
                     icon: Icons.sync,
@@ -287,9 +394,13 @@ class _HomeScreenState extends State<HomeScreen> {
                 isAdmin
                     ? '管理员可新增/编辑/审核/回收站/导入导出'
                     : app.role == AppRole.member
-                        ? '编辑成员：保存的修改会提交给管理员审核'
-                        : '只读访客：只能查看和同步刷新',
-                style: const TextStyle(fontSize: 13, color: AppColors.inkMuted, height: 1.5),
+                    ? '编辑成员：保存的修改会提交给管理员审核'
+                    : '只读访客：只能查看和同步刷新',
+                style: const TextStyle(
+                  fontSize: 13,
+                  color: AppColors.inkMuted,
+                  height: 1.5,
+                ),
               ),
             ),
           ],
@@ -321,9 +432,15 @@ class _HomeBigButton extends StatelessWidget {
     return Container(
       height: 176,
       decoration: BoxDecoration(
-        gradient: LinearGradient(colors: colors, begin: Alignment.topLeft, end: Alignment.bottomRight),
+        gradient: LinearGradient(
+          colors: colors,
+          begin: Alignment.topLeft,
+          end: Alignment.bottomRight,
+        ),
         borderRadius: BorderRadius.circular(30),
-        boxShadow: <BoxShadow>[BoxShadow(color: shadow, blurRadius: 26, offset: const Offset(0, 12))],
+        boxShadow: <BoxShadow>[
+          BoxShadow(color: shadow, blurRadius: 26, offset: const Offset(0, 12)),
+        ],
       ),
       child: Material(
         color: Colors.transparent,
@@ -338,7 +455,10 @@ class _HomeBigButton extends StatelessWidget {
                 Container(
                   width: 72,
                   height: 72,
-                  decoration: BoxDecoration(color: Colors.white.withValues(alpha: 0.2), shape: BoxShape.circle),
+                  decoration: BoxDecoration(
+                    color: Colors.white.withValues(alpha: 0.2),
+                    shape: BoxShape.circle,
+                  ),
                   child: Icon(icon, color: Colors.white, size: 40),
                 ),
                 const SizedBox(width: 20),
@@ -349,20 +469,35 @@ class _HomeBigButton extends StatelessWidget {
                     children: <Widget>[
                       Text(
                         label,
-                        style: const TextStyle(fontSize: 48, fontWeight: FontWeight.w900, color: Colors.white, letterSpacing: 4, height: 1.1),
+                        style: const TextStyle(
+                          fontSize: 48,
+                          fontWeight: FontWeight.w900,
+                          color: Colors.white,
+                          letterSpacing: 4,
+                          height: 1.1,
+                        ),
                       ),
                       const SizedBox(height: 8),
                       Text(
                         sub,
                         maxLines: 2,
                         overflow: TextOverflow.ellipsis,
-                        style: TextStyle(fontSize: 17, fontWeight: FontWeight.w600, color: Colors.white.withValues(alpha: 0.9), height: 1.35),
+                        style: TextStyle(
+                          fontSize: 17,
+                          fontWeight: FontWeight.w600,
+                          color: Colors.white.withValues(alpha: 0.9),
+                          height: 1.35,
+                        ),
                       ),
                     ],
                   ),
                 ),
                 const SizedBox(width: 8),
-                Icon(Icons.arrow_forward_ios_rounded, color: Colors.white.withValues(alpha: 0.85), size: 24),
+                Icon(
+                  Icons.arrow_forward_ios_rounded,
+                  color: Colors.white.withValues(alpha: 0.85),
+                  size: 24,
+                ),
               ],
             ),
           ),
@@ -406,12 +541,22 @@ class _DrawerItem extends StatelessWidget {
                 Icon(icon, size: 26, color: AppColors.ink),
                 const SizedBox(width: 14),
                 Expanded(
-                  child: Text(label, style: const TextStyle(fontSize: 20, fontWeight: FontWeight.w700, color: AppColors.ink)),
+                  child: Text(
+                    label,
+                    style: const TextStyle(
+                      fontSize: 20,
+                      fontWeight: FontWeight.w700,
+                      color: AppColors.ink,
+                    ),
+                  ),
                 ),
                 if (showBadge)
                   Container(
                     constraints: const BoxConstraints(minWidth: 26),
-                    padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 8,
+                      vertical: 3,
+                    ),
                     decoration: BoxDecoration(
                       color: isRed ? AppColors.red : AppColors.inkSub,
                       borderRadius: BorderRadius.circular(999),
@@ -419,11 +564,19 @@ class _DrawerItem extends StatelessWidget {
                     child: Text(
                       badge! > 99 ? '99+' : '$badge',
                       textAlign: TextAlign.center,
-                      style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w800, color: Colors.white),
+                      style: const TextStyle(
+                        fontSize: 13,
+                        fontWeight: FontWeight.w800,
+                        color: Colors.white,
+                      ),
                     ),
                   ),
                 const SizedBox(width: 4),
-                const Icon(Icons.chevron_right, color: AppColors.inkMuted, size: 22),
+                const Icon(
+                  Icons.chevron_right,
+                  color: AppColors.inkMuted,
+                  size: 22,
+                ),
               ],
             ),
           ),
@@ -468,12 +621,28 @@ class _NoticeBanner extends StatelessWidget {
                 Icon(icon, size: 19, color: color),
                 const SizedBox(width: 8),
                 Expanded(
-                  child: Text(text, style: TextStyle(fontSize: 14, color: color, fontWeight: FontWeight.w700, height: 1.4)),
+                  child: Text(
+                    text,
+                    style: TextStyle(
+                      fontSize: 14,
+                      color: color,
+                      fontWeight: FontWeight.w700,
+                      height: 1.4,
+                    ),
+                  ),
                 ),
                 if (actionLabel != null)
                   Padding(
                     padding: const EdgeInsets.only(left: 8),
-                    child: Text(actionLabel!, style: TextStyle(fontSize: 14, color: color, fontWeight: FontWeight.w900, decoration: TextDecoration.underline)),
+                    child: Text(
+                      actionLabel!,
+                      style: TextStyle(
+                        fontSize: 14,
+                        color: color,
+                        fontWeight: FontWeight.w900,
+                        decoration: TextDecoration.underline,
+                      ),
+                    ),
                   ),
               ],
             ),

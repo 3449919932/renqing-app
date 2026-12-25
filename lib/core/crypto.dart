@@ -37,7 +37,10 @@ class CryptoService {
 
   /// 密钥指纹，方便多台设备核对是否为同一把密钥。
   static String keyFingerprint(List<int> keyBytes) {
-    final h = keyBytes.take(4).map((b) => b.toRadixString(16).padLeft(2, '0')).join();
+    final h = keyBytes
+        .take(4)
+        .map((b) => b.toRadixString(16).padLeft(2, '0'))
+        .join();
     return h.toUpperCase();
   }
 
@@ -107,16 +110,15 @@ class CryptoService {
 
 /// 本地密码哈希：Argon2id，格式 "base64(salt):base64(hash)"，salt 16 字节、hash 32 字节。
 class PasswordHasher {
-  static Argon2id _algo() => Argon2id(
-        parallelism: 1,
-        memory: 19456,
-        iterations: 2,
-        hashLength: 32,
-      );
+  static Argon2id _algo() =>
+      Argon2id(parallelism: 1, memory: 19456, iterations: 2, hashLength: 32);
 
   static Future<String> hash(String password) async {
     final salt = CryptoService.randomBytes(16);
-    final key = await _algo().deriveKeyFromPassword(password: password, nonce: salt);
+    final key = await _algo().deriveKeyFromPassword(
+      password: password,
+      nonce: salt,
+    );
     final bytes = await key.extractBytes();
     return '${base64Encode(salt)}:${base64Encode(bytes)}';
   }
@@ -127,7 +129,10 @@ class PasswordHasher {
       if (parts.length != 2) return false;
       final salt = base64Decode(parts[0]);
       final expected = base64Decode(parts[1]);
-      final key = await _algo().deriveKeyFromPassword(password: password, nonce: salt);
+      final key = await _algo().deriveKeyFromPassword(
+        password: password,
+        nonce: salt,
+      );
       final actual = await key.extractBytes();
       if (actual.length != expected.length) return false;
       var diff = 0;

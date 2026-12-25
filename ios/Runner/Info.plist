@@ -4,6 +4,10 @@
 <dict>
 	<key>CADisableMinimumFrameDurationOnPhone</key>
 	<true/>
+	<key>NSCameraUsageDescription</key>
+	<string>人情簿需要使用相机拍摄礼金记录，识别文字后由您确认才保存；照片只在手机本地处理。</string>
+	<key>NSPhotoLibraryUsageDescription</key>
+	<string>人情簿需要从相册选择礼金记录照片，识别文字后由您确认才保存；照片只在手机本地处理。</string>
 	<key>CFBundleDevelopmentRegion</key>
 	<string>$(DEVELOPMENT_LANGUAGE)</string>
 	<key>CFBundleDisplayName</key>

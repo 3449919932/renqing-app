@@ -32,7 +32,11 @@ class _ReviewScreenState extends State<ReviewScreen> {
     if (!ok && app.lastSyncError != null) {
       showAppSnack(context, app.lastSyncError!, error: true);
     } else if (app.role == AppRole.admin && app.skippedPending > 0) {
-      showAppSnack(context, '有 ${app.skippedPending} 个待审文件无法解密，已跳过（可能不属于这本账）', error: true);
+      showAppSnack(
+        context,
+        '有 ${app.skippedPending} 个待审文件无法解密，已跳过（可能不属于这本账）',
+        error: true,
+      );
     }
   }
 
@@ -119,13 +123,21 @@ class _ReviewScreenState extends State<ReviewScreen> {
                 },
               ),
             ),
-            if (app.syncing) const LinearProgressIndicator(minHeight: 2, color: AppColors.red, backgroundColor: AppColors.border),
+            if (app.syncing)
+              const LinearProgressIndicator(
+                minHeight: 2,
+                color: AppColors.red,
+                backgroundColor: AppColors.border,
+              ),
             Expanded(
               child: isAdmin
                   ? _buildAdminList(context, app)
                   : app.role == AppRole.member
-                      ? _buildOutboxList(context, app)
-                      : const EmptyHint(icon: Icons.lock_outline, title: '只读访客没有待办审核'),
+                  ? _buildOutboxList(context, app)
+                  : const EmptyHint(
+                      icon: Icons.lock_outline,
+                      title: '只读访客没有待办审核',
+                    ),
             ),
           ],
         ),
@@ -146,7 +158,9 @@ class _ReviewScreenState extends State<ReviewScreen> {
                 EmptyHint(
                   icon: Icons.fact_check_outlined,
                   title: '没有待审核的申请',
-                  subtitle: app.syncing ? '正在拉取…' : '成员提交修改后会出现在这里，下拉可刷新。\n正式库版本 v${app.main.version}',
+                  subtitle: app.syncing
+                      ? '正在拉取…'
+                      : '成员提交修改后会出现在这里，下拉可刷新。\n正式库版本 v${app.main.version}',
                 ),
               ],
             )
@@ -161,7 +175,11 @@ class _ReviewScreenState extends State<ReviewScreen> {
                     padding: const EdgeInsets.only(left: 4, bottom: 2),
                     child: Text(
                       '共 ${list.length} 条待审核 · 正式库 v${app.main.version}',
-                      style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w700, color: AppColors.inkSub),
+                      style: const TextStyle(
+                        fontSize: 15,
+                        fontWeight: FontWeight.w700,
+                        color: AppColors.inkSub,
+                      ),
                     ),
                   );
                 }
@@ -208,7 +226,11 @@ class _ReviewScreenState extends State<ReviewScreen> {
                     padding: const EdgeInsets.only(left: 4, bottom: 2),
                     child: Text(
                       '共 ${list.length} 条待提交（本机离线队列）',
-                      style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w700, color: AppColors.inkSub),
+                      style: const TextStyle(
+                        fontSize: 15,
+                        fontWeight: FontWeight.w700,
+                        color: AppColors.inkSub,
+                      ),
                     ),
                   );
                 }
@@ -220,12 +242,19 @@ class _ReviewScreenState extends State<ReviewScreen> {
                     children: <Widget>[
                       Row(
                         children: <Widget>[
-                          StatusChip(label: _typeLabel(item.apply.changeType), color: AppColors.amber, bg: AppColors.amberSoft),
+                          StatusChip(
+                            label: _typeLabel(item.apply.changeType),
+                            color: AppColors.amber,
+                            bg: AppColors.amberSoft,
+                          ),
                           const SizedBox(width: 8),
                           Expanded(
                             child: Text(
                               '${d.name}${d.event.isEmpty ? '' : ' · ${d.event}'}',
-                              style: const TextStyle(fontSize: 20, fontWeight: FontWeight.w800),
+                              style: const TextStyle(
+                                fontSize: 20,
+                                fontWeight: FontWeight.w800,
+                              ),
                               overflow: TextOverflow.ellipsis,
                             ),
                           ),
@@ -234,25 +263,46 @@ class _ReviewScreenState extends State<ReviewScreen> {
                       const SizedBox(height: 10),
                       Text(
                         '他给我 ${fmtYuan(d.moneyIn)} · 我给他 ${fmtYuan(d.moneyBack)}',
-                        style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w700, color: AppColors.inkSub),
+                        style: const TextStyle(
+                          fontSize: 16,
+                          fontWeight: FontWeight.w700,
+                          color: AppColors.inkSub,
+                        ),
                       ),
                       const SizedBox(height: 8),
                       Text(
-                        item.lastError.isEmpty ? '等待提交' : '上次失败原因：${item.lastError}',
-                        style: const TextStyle(fontSize: 14, color: AppColors.red, height: 1.4),
+                        item.lastError.isEmpty
+                            ? '等待提交'
+                            : '上次失败原因：${item.lastError}',
+                        style: const TextStyle(
+                          fontSize: 14,
+                          color: AppColors.red,
+                          height: 1.4,
+                        ),
                       ),
                       const SizedBox(height: 12),
                       SizedBox(
                         width: double.infinity,
                         child: OutlinedButton.icon(
                           onPressed: app.syncing ? null : _refresh,
-                          icon: const Icon(Icons.cloud_upload_outlined, size: 20),
-                          label: Text(app.syncing ? '提交中…' : '立即重试提交', style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w700)),
+                          icon: const Icon(
+                            Icons.cloud_upload_outlined,
+                            size: 20,
+                          ),
+                          label: Text(
+                            app.syncing ? '提交中…' : '立即重试提交',
+                            style: const TextStyle(
+                              fontSize: 16,
+                              fontWeight: FontWeight.w700,
+                            ),
+                          ),
                           style: OutlinedButton.styleFrom(
                             foregroundColor: AppColors.red,
                             side: const BorderSide(color: AppColors.red),
                             minimumSize: const Size.fromHeight(46),
-                            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+                            shape: RoundedRectangleBorder(
+                              borderRadius: BorderRadius.circular(14),
+                            ),
                           ),
                         ),
                       ),
@@ -307,7 +357,8 @@ class _PendingCard extends StatelessWidget {
   }
 
   String _fmtTime(String iso) {
-    if (iso.length >= 16) return '${iso.substring(5, 10)} ${iso.substring(11, 16)}';
+    if (iso.length >= 16)
+      return '${iso.substring(5, 10)} ${iso.substring(11, 16)}';
     return dateOnly(iso);
   }
 
@@ -316,7 +367,8 @@ class _PendingCard extends StatelessWidget {
     final a = pending.apply;
     final rows = diffPending(main, a);
     final stale = a.baseVersion < main.version;
-    final missingTarget = (a.changeType == 'update' || a.changeType == 'delete') &&
+    final missingTarget =
+        (a.changeType == 'update' || a.changeType == 'delete') &&
         !main.list.any((r) => r.id == a.data.id && !r.isDeleted);
 
     return AppCard(
@@ -331,11 +383,22 @@ class _PendingCard extends StatelessWidget {
               Expanded(
                 child: Text(
                   '${a.submitUser.isEmpty ? '成员' : a.submitUser} 提交',
-                  style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w800, color: AppColors.ink),
+                  style: const TextStyle(
+                    fontSize: 17,
+                    fontWeight: FontWeight.w800,
+                    color: AppColors.ink,
+                  ),
                   overflow: TextOverflow.ellipsis,
                 ),
               ),
-              Text(_fmtTime(a.submitTime), style: const TextStyle(fontSize: 14, color: AppColors.inkSub, fontWeight: FontWeight.w600)),
+              Text(
+                _fmtTime(a.submitTime),
+                style: const TextStyle(
+                  fontSize: 14,
+                  color: AppColors.inkSub,
+                  fontWeight: FontWeight.w600,
+                ),
+              ),
             ],
           ),
           const SizedBox(height: 4),
@@ -347,18 +410,30 @@ class _PendingCard extends StatelessWidget {
             Container(
               margin: const EdgeInsets.only(top: 10),
               padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 9),
-              decoration: BoxDecoration(color: AppColors.amberSoft, borderRadius: BorderRadius.circular(12)),
+              decoration: BoxDecoration(
+                color: AppColors.amberSoft,
+                borderRadius: BorderRadius.circular(12),
+              ),
               child: Row(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: <Widget>[
-                  const Icon(Icons.warning_amber_rounded, size: 18, color: AppColors.amber),
+                  const Icon(
+                    Icons.warning_amber_rounded,
+                    size: 18,
+                    color: AppColors.amber,
+                  ),
                   const SizedBox(width: 7),
                   Expanded(
                     child: Text(
                       missingTarget
                           ? '要修改/删除的原记录已不存在（可能已被删除），通过会失败，建议驳回。'
                           : '这条申请基于旧版本 v${a.baseVersion} 提交，当前正式库已是 v${main.version}，请核对下面差异后再决定。',
-                      style: const TextStyle(fontSize: 14, color: AppColors.amber, fontWeight: FontWeight.w700, height: 1.4),
+                      style: const TextStyle(
+                        fontSize: 14,
+                        color: AppColors.amber,
+                        fontWeight: FontWeight.w700,
+                        height: 1.4,
+                      ),
                     ),
                   ),
                 ],
@@ -376,9 +451,14 @@ class _PendingCard extends StatelessWidget {
                     foregroundColor: AppColors.red,
                     side: const BorderSide(color: Color(0xFFE7BDB8)),
                     minimumSize: const Size.fromHeight(48),
-                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(14),
+                    ),
                   ),
-                  child: const Text('驳回', style: TextStyle(fontSize: 17, fontWeight: FontWeight.w800)),
+                  child: const Text(
+                    '驳回',
+                    style: TextStyle(fontSize: 17, fontWeight: FontWeight.w800),
+                  ),
                 ),
               ),
               const SizedBox(width: 10),
@@ -389,7 +469,10 @@ class _PendingCard extends StatelessWidget {
                   busy: acting,
                   height: 48,
                   fontSize: 18,
-                  colors: const <Color>[AppColors.greenLight, AppColors.greenDark],
+                  colors: const <Color>[
+                    AppColors.greenLight,
+                    AppColors.greenDark,
+                  ],
                   onPressed: busy ? null : onApprove,
                 ),
               ),
@@ -412,18 +495,36 @@ class _PendingCard extends StatelessWidget {
             width: 72,
             child: Text(
               row.field,
-              style: const TextStyle(fontSize: 15, color: AppColors.inkSub, fontWeight: FontWeight.w700, height: 1.45),
+              style: const TextStyle(
+                fontSize: 15,
+                color: AppColors.inkSub,
+                fontWeight: FontWeight.w700,
+                height: 1.45,
+              ),
             ),
           ),
           Expanded(
             child: isHint
-                ? Text(row.oldValue, style: const TextStyle(fontSize: 16, color: AppColors.amber, fontWeight: FontWeight.w800, height: 1.45))
+                ? Text(
+                    row.oldValue,
+                    style: const TextStyle(
+                      fontSize: 16,
+                      color: AppColors.amber,
+                      fontWeight: FontWeight.w800,
+                      height: 1.45,
+                    ),
+                  )
                 : isOperation
-                    ? Text(
-                        row.newValue,
-                        style: TextStyle(fontSize: 17, fontWeight: FontWeight.w900, color: _typeColor, height: 1.45),
-                      )
-                    : _diffValue(row),
+                ? Text(
+                    row.newValue,
+                    style: TextStyle(
+                      fontSize: 17,
+                      fontWeight: FontWeight.w900,
+                      color: _typeColor,
+                      height: 1.45,
+                    ),
+                  )
+                : _diffValue(row),
           ),
         ],
       ),
@@ -433,13 +534,37 @@ class _PendingCard extends StatelessWidget {
   Widget _diffValue(DiffRow row) {
     // 新增：只显示新值；删除：新值红色
     if (pending.apply.changeType == 'create') {
-      return Text(row.newValue, style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w800, color: AppColors.ink, height: 1.45));
+      return Text(
+        row.newValue,
+        style: const TextStyle(
+          fontSize: 17,
+          fontWeight: FontWeight.w800,
+          color: AppColors.ink,
+          height: 1.45,
+        ),
+      );
     }
     if (pending.apply.changeType == 'delete') {
       if (row.oldValue == '—') {
-        return Text(row.newValue, style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w800, color: AppColors.red, height: 1.45));
+        return Text(
+          row.newValue,
+          style: const TextStyle(
+            fontSize: 17,
+            fontWeight: FontWeight.w800,
+            color: AppColors.red,
+            height: 1.45,
+          ),
+        );
       }
-      return Text(row.oldValue, style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w600, color: AppColors.inkSub, height: 1.45));
+      return Text(
+        row.oldValue,
+        style: const TextStyle(
+          fontSize: 16,
+          fontWeight: FontWeight.w600,
+          color: AppColors.inkSub,
+          height: 1.45,
+        ),
+      );
     }
     // 修改：旧值 → 新值
     return Column(
@@ -447,12 +572,23 @@ class _PendingCard extends StatelessWidget {
       children: <Widget>[
         Text(
           row.oldValue.isEmpty ? '（空）' : row.oldValue,
-          style: const TextStyle(fontSize: 15, color: AppColors.inkMuted, fontWeight: FontWeight.w600, height: 1.4, decoration: TextDecoration.lineThrough),
+          style: const TextStyle(
+            fontSize: 15,
+            color: AppColors.inkMuted,
+            fontWeight: FontWeight.w600,
+            height: 1.4,
+            decoration: TextDecoration.lineThrough,
+          ),
         ),
         const SizedBox(height: 2),
         Text(
           row.newValue.isEmpty ? '（空）' : row.newValue,
-          style: const TextStyle(fontSize: 17, color: AppColors.ink, fontWeight: FontWeight.w800, height: 1.45),
+          style: const TextStyle(
+            fontSize: 17,
+            color: AppColors.ink,
+            fontWeight: FontWeight.w800,
+            height: 1.45,
+          ),
         ),
       ],
     );

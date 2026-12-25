@@ -95,11 +95,13 @@ MainData applyPending(MainData main, PendingApply p, {String? nowIso}) {
           isDeleted: false,
         );
       } else {
-        list.add(incoming.copyWith(
-          createTime: incoming.createTime.isEmpty ? now : incoming.createTime,
-          updateTime: now,
-          isDeleted: false,
-        ));
+        list.add(
+          incoming.copyWith(
+            createTime: incoming.createTime.isEmpty ? now : incoming.createTime,
+            updateTime: now,
+            isDeleted: false,
+          ),
+        );
       }
       break;
     case 'update':
@@ -126,7 +128,6 @@ MainData applyPending(MainData main, PendingApply p, {String? nowIso}) {
 
   return MainData(version: main.version + 1, updatedAt: now, list: list);
 }
-
 
 /// 统计汇总（不含回收站记录）。
 class StatsSummary {

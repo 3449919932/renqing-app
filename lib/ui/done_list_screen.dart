@@ -1,8 +1,10 @@
 import 'package:material_ui/material_ui.dart';
 
 import '../core/format.dart';
+import '../core/native_bridge.dart';
 import '../data/models.dart';
 import 'edit_screen.dart';
+import 'person_avatar.dart';
 import 'theme.dart';
 import 'widgets.dart';
 
@@ -28,7 +30,11 @@ class DoneListScreen extends StatelessWidget {
                   ? IconButton(
                       onPressed: () => _openAdd(context),
                       tooltip: '新增记录',
-                      icon: const Icon(Icons.add_rounded, size: 32, color: AppColors.ink),
+                      icon: const Icon(
+                        Icons.add_rounded,
+                        size: 32,
+                        color: AppColors.ink,
+                      ),
                     )
                   : null,
             ),
@@ -38,7 +44,11 @@ class DoneListScreen extends StatelessWidget {
                 onRefresh: () async {
                   final ok = await app.refresh();
                   if (context.mounted && !ok && app.lastSyncError != null) {
-                    showAppSnack(context, app.lastSyncError!, error: true);
+                    showAppSnack(
+                      context,
+                      '同步没成功，请检查网络后再试（详细原因在设置 → 同步诊断）',
+                      error: true,
+                    );
                   }
                 },
                 child: list.isEmpty
@@ -61,15 +71,25 @@ class DoneListScreen extends StatelessWidget {
                         itemBuilder: (context, index) {
                           if (index == 0) {
                             return Padding(
-                              padding: const EdgeInsets.only(bottom: 2, left: 4),
+                              padding: const EdgeInsets.only(
+                                bottom: 2,
+                                left: 4,
+                              ),
                               child: Text(
-                                '共 ${list.length} 笔已回礼',
-                                style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w700, color: AppColors.inkSub),
+                                '共 ${list.length} 笔已回礼 · 点头像可听两个金额',
+                                style: const TextStyle(
+                                  fontSize: 15,
+                                  fontWeight: FontWeight.w700,
+                                  color: AppColors.inkSub,
+                                ),
                               ),
                             );
                           }
                           final r = list[index - 1];
-                          return _DoneCard(record: r, onTap: canEdit ? () => _openEdit(context, r) : null);
+                          return _DoneCard(
+                            record: r,
+                            onTap: canEdit ? () => _openEdit(context, r) : null,
+                          );
                         },
                       ),
               ),
@@ -81,11 +101,19 @@ class DoneListScreen extends StatelessWidget {
   }
 
   void _openEdit(BuildContext context, RecordModel r) {
-    Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => EditScreen(record: r, isNew: false)));
+    Navigator.of(context).push(
+      MaterialPageRoute<void>(
+        builder: (_) => EditScreen(record: r, isNew: false),
+      ),
+    );
   }
 
   void _openAdd(BuildContext context) {
-    Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => const EditScreen(isNew: true, defaultDone: true)));
+    Navigator.of(context).push(
+      MaterialPageRoute<void>(
+        builder: (_) => const EditScreen(isNew: true, defaultDone: true),
+      ),
+    );
   }
 }
 
@@ -94,6 +122,14 @@ class _DoneCard extends StatelessWidget {
   final VoidCallback? onTap;
 
   const _DoneCard({required this.record, this.onTap});
+
+  Future<void> _speak() async {
+    try {
+      await NativeBridge.speak(
+        speakDoneText(record.name, record.moneyIn, record.moneyBack),
+      );
+    } catch (_) {}
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -105,83 +141,122 @@ class _DoneCard extends StatelessWidget {
         borderRadius: BorderRadius.circular(24),
         onTap: onTap,
         child: Container(
-          padding: const EdgeInsets.symmetric(horizontal: 22, vertical: 18),
+          padding: const EdgeInsets.fromLTRB(16, 16, 18, 16),
           decoration: BoxDecoration(
             borderRadius: BorderRadius.circular(24),
             border: Border.all(color: AppColors.border),
           ),
-          child: Column(
+          child: Row(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: <Widget>[
-              Row(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: <Widget>[
-                  Expanded(
-                    child: Text.rich(
-                      TextSpan(
-                        children: <InlineSpan>[
-                          TextSpan(
-                            text: event,
-                            style: const TextStyle(fontSize: 25, fontWeight: FontWeight.w900, color: AppColors.ink),
-                          ),
-                          if (record.name.trim().isNotEmpty)
+              PersonAvatar(
+                name: record.name.trim().isEmpty ? event : record.name,
+                size: 52,
+                onTap: _speak,
+              ),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: <Widget>[
+                    Row(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: <Widget>[
+                        Expanded(
+                          child: Text.rich(
                             TextSpan(
-                              text: '  ·  ${record.name}',
-                              style: const TextStyle(fontSize: 19, fontWeight: FontWeight.w700, color: AppColors.inkSub),
+                              children: <InlineSpan>[
+                                TextSpan(
+                                  text: event,
+                                  style: const TextStyle(
+                                    fontSize: 23,
+                                    fontWeight: FontWeight.w900,
+                                    color: AppColors.ink,
+                                  ),
+                                ),
+                                if (record.name.trim().isNotEmpty)
+                                  TextSpan(
+                                    text: '  ·  ${record.name}',
+                                    style: const TextStyle(
+                                      fontSize: 18,
+                                      fontWeight: FontWeight.w700,
+                                      color: AppColors.inkSub,
+                                    ),
+                                  ),
+                              ],
                             ),
-                        ],
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                          ),
+                        ),
+                        const SizedBox(width: 8),
+                        Padding(
+                          padding: const EdgeInsets.only(top: 4),
+                          child: Text(
+                            '${record.displayBackDate} 回礼',
+                            style: const TextStyle(
+                              fontSize: 14,
+                              fontWeight: FontWeight.w700,
+                              color: AppColors.inkSub,
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                    if (record.remark.trim().isNotEmpty) ...<Widget>[
+                      const SizedBox(height: 5),
+                      Text(
+                        record.remark.trim(),
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(
+                          fontSize: 14,
+                          color: AppColors.inkSub,
+                        ),
                       ),
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
+                    ],
+                    const SizedBox(height: 12),
+                    Row(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: <Widget>[
+                        Expanded(
+                          child: _AmountCol(
+                            label: '他给我',
+                            amount: fmtYuan(record.moneyIn),
+                            upper: fmtYuanUpper(record.moneyIn),
+                            color: AppColors.ink,
+                          ),
+                        ),
+                        Container(
+                          width: 1,
+                          height: 54,
+                          color: AppColors.border,
+                        ),
+                        const SizedBox(width: 12),
+                        Expanded(
+                          child: _AmountCol(
+                            label: '我给他',
+                            amount: fmtYuan(record.moneyBack),
+                            upper: fmtYuanUpper(record.moneyBack),
+                            color: AppColors.green,
+                          ),
+                        ),
+                      ],
                     ),
-                  ),
-                  const SizedBox(width: 10),
-                  Padding(
-                    padding: const EdgeInsets.only(top: 5),
-                    child: Text(
-                      '${record.displayBackDate} 回礼',
-                      style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w700, color: AppColors.inkSub),
-                    ),
-                  ),
-                ],
-              ),
-              if (record.remark.trim().isNotEmpty) ...<Widget>[
-                const SizedBox(height: 6),
-                Text(
-                  record.remark.trim(),
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: const TextStyle(fontSize: 15, color: AppColors.inkSub),
+                    if (record.balance < 0) ...<Widget>[
+                      const SizedBox(height: 8),
+                      Text(
+                        '我方多送 ${fmtYuan(-record.balance)}',
+                        style: const TextStyle(
+                          fontSize: 14,
+                          fontWeight: FontWeight.w800,
+                          color: AppColors.amber,
+                        ),
+                      ),
+                    ],
+                  ],
                 ),
-              ],
-              const SizedBox(height: 14),
-              Row(
-                children: <Widget>[
-                  Expanded(
-                    child: _AmountCol(
-                      label: '他给我',
-                      amount: fmtYuan(record.moneyIn),
-                      color: AppColors.ink,
-                    ),
-                  ),
-                  Container(width: 1, height: 34, color: AppColors.border),
-                  const SizedBox(width: 16),
-                  Expanded(
-                    child: _AmountCol(
-                      label: '我给他',
-                      amount: fmtYuan(record.moneyBack),
-                      color: AppColors.green,
-                    ),
-                  ),
-                ],
               ),
-              if (record.balance < 0) ...<Widget>[
-                const SizedBox(height: 10),
-                Text(
-                  '我方多送 ${fmtYuan(-record.balance)}',
-                  style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w800, color: AppColors.amber),
-                ),
-              ],
             ],
           ),
         ),
@@ -193,18 +268,50 @@ class _DoneCard extends StatelessWidget {
 class _AmountCol extends StatelessWidget {
   final String label;
   final String amount;
+  final String upper;
   final Color color;
 
-  const _AmountCol({required this.label, required this.amount, required this.color});
+  const _AmountCol({
+    required this.label,
+    required this.amount,
+    required this.upper,
+    required this.color,
+  });
 
   @override
   Widget build(BuildContext context) {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: <Widget>[
-        Text(label, style: const TextStyle(fontSize: 14, color: AppColors.inkMuted, fontWeight: FontWeight.w600)),
-        const SizedBox(height: 3),
-        Text(amount, style: TextStyle(fontSize: 23, fontWeight: FontWeight.w900, color: color, letterSpacing: -0.3)),
+        Text(
+          label,
+          style: const TextStyle(
+            fontSize: 14,
+            color: AppColors.inkMuted,
+            fontWeight: FontWeight.w600,
+          ),
+        ),
+        const SizedBox(height: 2),
+        Text(
+          amount,
+          style: TextStyle(
+            fontSize: 22,
+            fontWeight: FontWeight.w900,
+            color: color,
+            letterSpacing: -0.3,
+          ),
+        ),
+        const SizedBox(height: 1),
+        Text(
+          upper,
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
+          style: TextStyle(
+            fontSize: 12.5,
+            fontWeight: FontWeight.w700,
+            color: color.withValues(alpha: 0.85),
+          ),
+        ),
       ],
     );
   }

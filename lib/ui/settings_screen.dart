@@ -64,7 +64,10 @@ class _SettingsScreenState extends State<SettingsScreen> {
           }
 
           return AlertDialog(
-            title: Text(title, style: const TextStyle(fontSize: 20, fontWeight: FontWeight.w800)),
+            title: Text(
+              title,
+              style: const TextStyle(fontSize: 20, fontWeight: FontWeight.w800),
+            ),
             content: SingleChildScrollView(
               child: Column(
                 mainAxisSize: MainAxisSize.min,
@@ -72,13 +75,29 @@ class _SettingsScreenState extends State<SettingsScreen> {
                 children: <Widget>[
                   PasswordField(controller: oldC, hint: '原密码', enabled: !busy),
                   const SizedBox(height: 10),
-                  PasswordField(controller: newC, hint: '新密码（至少 4 位）', enabled: !busy),
+                  PasswordField(
+                    controller: newC,
+                    hint: '新密码（至少 4 位）',
+                    enabled: !busy,
+                  ),
                   const SizedBox(height: 10),
-                  PasswordField(controller: confirmC, hint: '再输一次新密码', enabled: !busy, onSubmitted: (_) => submit()),
+                  PasswordField(
+                    controller: confirmC,
+                    hint: '再输一次新密码',
+                    enabled: !busy,
+                    onSubmitted: (_) => submit(),
+                  ),
                   if (err != null)
                     Padding(
                       padding: const EdgeInsets.only(top: 10),
-                      child: Text(err!, style: const TextStyle(fontSize: 15, color: AppColors.red, fontWeight: FontWeight.w700)),
+                      child: Text(
+                        err!,
+                        style: const TextStyle(
+                          fontSize: 15,
+                          color: AppColors.red,
+                          fontWeight: FontWeight.w700,
+                        ),
+                      ),
                     ),
                 ],
               ),
@@ -86,13 +105,30 @@ class _SettingsScreenState extends State<SettingsScreen> {
             actions: <Widget>[
               TextButton(
                 onPressed: busy ? null : () => Navigator.of(ctx).pop(false),
-                child: const Text('取消', style: TextStyle(fontSize: 17, color: AppColors.inkSub)),
+                child: const Text(
+                  '取消',
+                  style: TextStyle(fontSize: 17, color: AppColors.inkSub),
+                ),
               ),
               TextButton(
                 onPressed: busy ? null : submit,
                 child: busy
-                    ? const SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2.2, color: AppColors.red))
-                    : const Text('确认修改', style: TextStyle(fontSize: 17, fontWeight: FontWeight.w800, color: AppColors.red)),
+                    ? const SizedBox(
+                        width: 18,
+                        height: 18,
+                        child: CircularProgressIndicator(
+                          strokeWidth: 2.2,
+                          color: AppColors.red,
+                        ),
+                      )
+                    : const Text(
+                        '确认修改',
+                        style: TextStyle(
+                          fontSize: 17,
+                          fontWeight: FontWeight.w800,
+                          color: AppColors.red,
+                        ),
+                      ),
               ),
             ],
           );
@@ -121,20 +157,18 @@ class _SettingsScreenState extends State<SettingsScreen> {
     await app.resetLocal();
   }
 
-  void _lock() {
-    final app = AppScope.of(context);
-    Navigator.of(context).popUntil((r) => r.isFirst);
-    app.lock();
-  }
-
   @override
   Widget build(BuildContext context) {
     final app = AppScope.of(context);
     final cfg = app.config;
     final role = app.role;
-    final fp = app.keyBytes == null ? '—' : CryptoService.keyFingerprint(app.keyBytes!);
+    final fp = app.keyBytes == null
+        ? '—'
+        : CryptoService.keyFingerprint(app.keyBytes!);
     final dirty = app.cache?.dirty ?? false;
-    final branch = (cfg?.mainBranch ?? '').isEmpty ? '未探测（同步后自动识别）' : cfg!.mainBranch;
+    final branch = (cfg?.mainBranch ?? '').isEmpty
+        ? '未探测（同步后自动识别）'
+        : cfg!.mainBranch;
 
     return Scaffold(
       body: SafeArea(
@@ -154,43 +188,44 @@ class _SettingsScreenState extends State<SettingsScreen> {
                     padding: const EdgeInsets.fromLTRB(18, 14, 18, 14),
                     child: Column(
                       children: <Widget>[
-                        _InfoRow(label: '身份', value: '${cfg?.nickname ?? ''} · ${role.label}'),
+                        _InfoRow(
+                          label: '身份',
+                          value: '${cfg?.nickname ?? ''} · ${role.label}',
+                        ),
                         _InfoRow(label: '仓库', value: cfg?.repoFull ?? ''),
                         _InfoRow(label: '正式分支', value: branch),
                         _InfoRow(label: '同步密钥指纹', value: fp),
-                        _InfoRow(label: '软件版本', value: '1.0.0', last: true),
+                        _InfoRow(label: '软件版本', value: '1.0.3', last: true),
                       ],
                     ),
                   ),
 
-                  const _SectionLabel('密码'),
-                  AppCard(
-                    padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 4),
-                    child: Column(
-                      children: <Widget>[
-                        _Tile(
-                          icon: Icons.lock_outline,
-                          title: '修改查看密码',
-                          subtitle: '打开软件时使用',
-                          onTap: () => _changePassword(app, 'view', '修改查看密码'),
-                        ),
-                        if (role != AppRole.viewer)
+                  if (role == AppRole.admin) ...<Widget>[
+                    const _SectionLabel('密码（由管理员统一设置）'),
+                    AppCard(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 6,
+                        vertical: 4,
+                      ),
+                      child: Column(
+                        children: <Widget>[
                           _Tile(
                             icon: Icons.edit_outlined,
                             title: '修改编辑密码',
-                            subtitle: '保存修改前验证',
+                            subtitle: '保存修改前验证；编辑成员用你告诉的密码',
                             onTap: () => _changePassword(app, 'edit', '修改编辑密码'),
                           ),
-                        if (role == AppRole.admin)
                           _Tile(
                             icon: Icons.delete_outline,
                             title: '修改回收站密码',
-                            subtitle: '恢复/彻底删除时验证',
-                            onTap: () => _changePassword(app, 'recycle', '修改回收站密码'),
+                            subtitle: '恢复/彻底删除时验证，只有管理员有',
+                            onTap: () =>
+                                _changePassword(app, 'recycle', '修改回收站密码'),
                           ),
-                      ],
+                        ],
+                      ),
                     ),
-                  ),
+                  ],
 
                   const _SectionLabel('同步'),
                   AppCard(
@@ -199,22 +234,44 @@ class _SettingsScreenState extends State<SettingsScreen> {
                       crossAxisAlignment: CrossAxisAlignment.stretch,
                       children: <Widget>[
                         _InfoRow(label: '正式库版本', value: 'v${app.main.version}'),
-                        _InfoRow(label: '记录数', value: '${app.main.list.where((r) => !r.isDeleted).length} 条有效 / ${app.deletedRecords.length} 条回收站'),
+                        _InfoRow(
+                          label: '记录数',
+                          value:
+                              '${app.main.list.where((r) => !r.isDeleted).length} 条有效 / ${app.deletedRecords.length} 条回收站',
+                        ),
                         _InfoRow(
                           label: '上次同步',
-                          value: app.lastSyncAt == null || app.lastSyncAt!.isEmpty
+                          value:
+                              app.lastSyncAt == null || app.lastSyncAt!.isEmpty
                               ? '尚未同步'
-                              : app.lastSyncAt!.substring(0, 16).replaceAll('T', ' '),
+                              : app.lastSyncAt!
+                                    .substring(0, 16)
+                                    .replaceAll('T', ' '),
                         ),
-                        _InfoRow(label: '本机状态', value: dirty ? '有修改未推送' : '已同步', last: app.lastSyncError == null),
+                        _InfoRow(
+                          label: '本机状态',
+                          value: dirty ? '有修改未推送' : '已同步',
+                          last: app.lastSyncError == null,
+                        ),
                         if (app.lastSyncError != null)
                           Container(
                             margin: const EdgeInsets.only(bottom: 8),
-                            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
-                            decoration: BoxDecoration(color: AppColors.redSoft, borderRadius: BorderRadius.circular(12)),
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 12,
+                              vertical: 10,
+                            ),
+                            decoration: BoxDecoration(
+                              color: AppColors.redSoft,
+                              borderRadius: BorderRadius.circular(12),
+                            ),
                             child: Text(
-                              '上次错误：${app.lastSyncError}',
-                              style: const TextStyle(fontSize: 14, color: AppColors.red, fontWeight: FontWeight.w700, height: 1.4),
+                              '同步诊断：${app.lastSyncError}',
+                              style: const TextStyle(
+                                fontSize: 14,
+                                color: AppColors.red,
+                                fontWeight: FontWeight.w700,
+                                height: 1.4,
+                              ),
                             ),
                           ),
                         const SizedBox(height: 6),
@@ -224,7 +281,10 @@ class _SettingsScreenState extends State<SettingsScreen> {
                           busy: app.syncing,
                           height: 52,
                           fontSize: 19,
-                          colors: const <Color>[AppColors.redLight, AppColors.redDark],
+                          colors: const <Color>[
+                            AppColors.redLight,
+                            AppColors.redDark,
+                          ],
                           onPressed: app.syncing ? null : _refresh,
                         ),
                       ],
@@ -233,19 +293,16 @@ class _SettingsScreenState extends State<SettingsScreen> {
 
                   const _SectionLabel('本机操作'),
                   AppCard(
-                    padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 4),
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 6,
+                      vertical: 4,
+                    ),
                     child: Column(
                       children: <Widget>[
                         _Tile(
-                          icon: Icons.lock_rounded,
-                          title: '锁定（退出到密码页）',
-                          subtitle: '不删除任何数据',
-                          onTap: _lock,
-                        ),
-                        _Tile(
                           icon: Icons.restart_alt,
                           title: '重置本机配置',
-                          subtitle: '清除本机密码、令牌与缓存，重新配置',
+                          subtitle: '清除本机令牌与缓存，重新配置',
                           titleColor: AppColors.red,
                           onTap: _reset,
                         ),
@@ -261,8 +318,13 @@ class _SettingsScreenState extends State<SettingsScreen> {
                       '· 本机密码只保存 Argon2id 哈希，不保存明文。\n'
                       '· 正式分支（main.json）只有管理员令牌能写；成员只往 pending 分支提交加密申请，由管理员在本机审核合并。\n'
                       '· 只读设备的观察者令牌只能读，不能写。\n'
-                      '· 忘了查看密码只能“重置本机配置”后重新填写（仓库数据不受影响）。',
-                      style: TextStyle(fontSize: 13, color: AppColors.inkSub, height: 1.6),
+                      '· 查看密码已取消，打开 App 直接进入；编辑密码和回收站密码由管理员统一设置。\n'
+                      '· 遇到同步失败时，上面“本机状态”下方会显示具体原因，截图发给管理员即可。',
+                      style: TextStyle(
+                        fontSize: 13,
+                        color: AppColors.inkSub,
+                        height: 1.6,
+                      ),
                     ),
                   ),
                 ],
@@ -284,7 +346,15 @@ class _SectionLabel extends StatelessWidget {
   Widget build(BuildContext context) {
     return Padding(
       padding: const EdgeInsets.fromLTRB(6, 18, 6, 8),
-      child: Text(text, style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w800, color: AppColors.inkSub, letterSpacing: 0.5)),
+      child: Text(
+        text,
+        style: const TextStyle(
+          fontSize: 15,
+          fontWeight: FontWeight.w800,
+          color: AppColors.inkSub,
+          letterSpacing: 0.5,
+        ),
+      ),
     );
   }
 }
@@ -305,10 +375,26 @@ class _InfoRow extends StatelessWidget {
         children: <Widget>[
           SizedBox(
             width: 112,
-            child: Text(label, style: const TextStyle(fontSize: 15, color: AppColors.inkSub, fontWeight: FontWeight.w700, height: 1.45)),
+            child: Text(
+              label,
+              style: const TextStyle(
+                fontSize: 15,
+                color: AppColors.inkSub,
+                fontWeight: FontWeight.w700,
+                height: 1.45,
+              ),
+            ),
           ),
           Expanded(
-            child: Text(value, style: const TextStyle(fontSize: 16, color: AppColors.ink, fontWeight: FontWeight.w700, height: 1.45)),
+            child: Text(
+              value,
+              style: const TextStyle(
+                fontSize: 16,
+                color: AppColors.ink,
+                fontWeight: FontWeight.w700,
+                height: 1.45,
+              ),
+            ),
           ),
         ],
       ),
@@ -349,13 +435,30 @@ class _Tile extends StatelessWidget {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: <Widget>[
-                    Text(title, style: TextStyle(fontSize: 18, fontWeight: FontWeight.w700, color: titleColor ?? AppColors.ink)),
+                    Text(
+                      title,
+                      style: TextStyle(
+                        fontSize: 18,
+                        fontWeight: FontWeight.w700,
+                        color: titleColor ?? AppColors.ink,
+                      ),
+                    ),
                     const SizedBox(height: 2),
-                    Text(subtitle, style: const TextStyle(fontSize: 13, color: AppColors.inkMuted)),
+                    Text(
+                      subtitle,
+                      style: const TextStyle(
+                        fontSize: 13,
+                        color: AppColors.inkMuted,
+                      ),
+                    ),
                   ],
                 ),
               ),
-              const Icon(Icons.chevron_right, color: AppColors.inkMuted, size: 22),
+              const Icon(
+                Icons.chevron_right,
+                color: AppColors.inkMuted,
+                size: 22,
+              ),
             ],
           ),
         ),

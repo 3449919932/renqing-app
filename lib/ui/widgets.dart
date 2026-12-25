@@ -5,7 +5,7 @@ import 'theme.dart';
 
 class AppScope extends InheritedNotifier<AppState> {
   const AppScope({super.key, required AppState state, required super.child})
-      : super(notifier: state);
+    : super(notifier: state);
 
   static AppState of(BuildContext context) {
     final scope = context.dependOnInheritedWidgetOfExactType<AppScope>();
@@ -20,7 +20,12 @@ class AppTopBar extends StatelessWidget {
   final Widget? leading;
   final Widget? trailing;
 
-  const AppTopBar({super.key, required this.title, this.leading, this.trailing});
+  const AppTopBar({
+    super.key,
+    required this.title,
+    this.leading,
+    this.trailing,
+  });
 
   @override
   Widget build(BuildContext context) {
@@ -36,7 +41,10 @@ class AppTopBar extends StatelessWidget {
               children: <Widget>[
                 SizedBox(
                   width: 88,
-                  child: Align(alignment: Alignment.centerLeft, child: leading ?? const SizedBox.shrink()),
+                  child: Align(
+                    alignment: Alignment.centerLeft,
+                    child: leading ?? const SizedBox.shrink(),
+                  ),
                 ),
                 Expanded(
                   child: Text(
@@ -44,12 +52,20 @@ class AppTopBar extends StatelessWidget {
                     textAlign: TextAlign.center,
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
-                    style: const TextStyle(fontSize: 23, fontWeight: FontWeight.w800, color: AppColors.ink, letterSpacing: 1.0),
+                    style: const TextStyle(
+                      fontSize: 23,
+                      fontWeight: FontWeight.w800,
+                      color: AppColors.ink,
+                      letterSpacing: 1.0,
+                    ),
                   ),
                 ),
                 SizedBox(
                   width: 88,
-                  child: Align(alignment: Alignment.centerRight, child: trailing ?? const SizedBox.shrink()),
+                  child: Align(
+                    alignment: Alignment.centerRight,
+                    child: trailing ?? const SizedBox.shrink(),
+                  ),
                 ),
               ],
             ),
@@ -159,11 +175,19 @@ class GradientButton extends StatelessWidget {
       child: Container(
         height: height,
         decoration: BoxDecoration(
-          gradient: LinearGradient(colors: colors, begin: Alignment.topLeft, end: Alignment.bottomRight),
+          gradient: LinearGradient(
+            colors: colors,
+            begin: Alignment.topLeft,
+            end: Alignment.bottomRight,
+          ),
           borderRadius: BorderRadius.circular(20),
           boxShadow: enabled
               ? <BoxShadow>[
-                  BoxShadow(color: colors.last.withValues(alpha: 0.28), blurRadius: 18, offset: const Offset(0, 8)),
+                  BoxShadow(
+                    color: colors.last.withValues(alpha: 0.28),
+                    blurRadius: 18,
+                    offset: const Offset(0, 8),
+                  ),
                 ]
               : const <BoxShadow>[],
         ),
@@ -181,16 +205,28 @@ class GradientButton extends StatelessWidget {
                     const SizedBox(
                       width: 22,
                       height: 22,
-                      child: CircularProgressIndicator(strokeWidth: 2.5, color: Colors.white),
+                      child: CircularProgressIndicator(
+                        strokeWidth: 2.5,
+                        color: Colors.white,
+                      ),
                     )
                   else if (icon != null)
                     Padding(
                       padding: const EdgeInsets.only(right: 8),
-                      child: Icon(icon, color: Colors.white, size: fontSize + 4),
+                      child: Icon(
+                        icon,
+                        color: Colors.white,
+                        size: fontSize + 4,
+                      ),
                     ),
                   Text(
                     label,
-                    style: TextStyle(color: Colors.white, fontSize: fontSize, fontWeight: FontWeight.w800, letterSpacing: 1.0),
+                    style: TextStyle(
+                      color: Colors.white,
+                      fontSize: fontSize,
+                      fontWeight: FontWeight.w800,
+                      letterSpacing: 1.0,
+                    ),
                   ),
                 ],
               ),
@@ -207,18 +243,43 @@ class StatusChip extends StatelessWidget {
   final Color color;
   final Color bg;
 
-  const StatusChip({super.key, required this.label, required this.color, required this.bg});
+  const StatusChip({
+    super.key,
+    required this.label,
+    required this.color,
+    required this.bg,
+  });
 
   factory StatusChip.forRecord({required String status, Key? key}) {
     switch (status) {
       case '已还礼':
-        return StatusChip(key: key, label: status, color: AppColors.green, bg: AppColors.greenSoft);
+        return StatusChip(
+          key: key,
+          label: status,
+          color: AppColors.green,
+          bg: AppColors.greenSoft,
+        );
       case '部分回礼':
-        return StatusChip(key: key, label: status, color: AppColors.amber, bg: AppColors.amberSoft);
+        return StatusChip(
+          key: key,
+          label: status,
+          color: AppColors.amber,
+          bg: AppColors.amberSoft,
+        );
       case '我方多送':
-        return StatusChip(key: key, label: status, color: const Color(0xFF2A5C8A), bg: const Color(0xFFE6F0FA));
+        return StatusChip(
+          key: key,
+          label: status,
+          color: const Color(0xFF2A5C8A),
+          bg: const Color(0xFFE6F0FA),
+        );
       default:
-        return StatusChip(key: key, label: status, color: AppColors.red, bg: AppColors.redSoft);
+        return StatusChip(
+          key: key,
+          label: status,
+          color: AppColors.red,
+          bg: AppColors.redSoft,
+        );
     }
   }
 
@@ -226,8 +287,18 @@ class StatusChip extends StatelessWidget {
   Widget build(BuildContext context) {
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 5),
-      decoration: BoxDecoration(color: bg, borderRadius: BorderRadius.circular(999)),
-      child: Text(label, style: TextStyle(color: color, fontSize: 14, fontWeight: FontWeight.w800)),
+      decoration: BoxDecoration(
+        color: bg,
+        borderRadius: BorderRadius.circular(999),
+      ),
+      child: Text(
+        label,
+        style: TextStyle(
+          color: color,
+          fontSize: 14,
+          fontWeight: FontWeight.w800,
+        ),
+      ),
     );
   }
 }
@@ -265,12 +336,21 @@ class _PasswordFieldState extends State<PasswordField> {
       enableSuggestions: false,
       textInputAction: widget.textInputAction ?? TextInputAction.done,
       onSubmitted: widget.onSubmitted,
-      style: const TextStyle(fontSize: 19, fontWeight: FontWeight.w600, color: AppColors.ink),
+      style: const TextStyle(
+        fontSize: 19,
+        fontWeight: FontWeight.w600,
+        color: AppColors.ink,
+      ),
       decoration: InputDecoration(
         hintText: widget.hint,
         suffixIcon: IconButton(
           onPressed: () => setState(() => _obscure = !_obscure),
-          icon: Icon(_obscure ? Icons.visibility_off_outlined : Icons.visibility_outlined, color: AppColors.inkSub),
+          icon: Icon(
+            _obscure
+                ? Icons.visibility_off_outlined
+                : Icons.visibility_outlined,
+            color: AppColors.inkSub,
+          ),
           tooltip: _obscure ? '显示密码' : '隐藏密码',
         ),
       ),
@@ -290,11 +370,21 @@ class FieldLabel extends StatelessWidget {
       padding: const EdgeInsets.only(bottom: 7, top: 14),
       child: Row(
         children: <Widget>[
-          Text(text, style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w700, color: AppColors.inkSub)),
+          Text(
+            text,
+            style: const TextStyle(
+              fontSize: 15,
+              fontWeight: FontWeight.w700,
+              color: AppColors.inkSub,
+            ),
+          ),
           if (optional)
             const Padding(
               padding: EdgeInsets.only(left: 6),
-              child: Text('（可不填）', style: TextStyle(fontSize: 13, color: AppColors.inkMuted)),
+              child: Text(
+                '（可不填）',
+                style: TextStyle(fontSize: 13, color: AppColors.inkMuted),
+              ),
             ),
         ],
       ),
@@ -327,18 +417,28 @@ Future<bool> showConfirmDialog(
   final result = await showDialog<bool>(
     context: context,
     builder: (ctx) => AlertDialog(
-      title: Text(title, style: const TextStyle(fontSize: 20, fontWeight: FontWeight.w800)),
+      title: Text(
+        title,
+        style: const TextStyle(fontSize: 20, fontWeight: FontWeight.w800),
+      ),
       content: Text(message, style: const TextStyle(fontSize: 17, height: 1.5)),
       actions: <Widget>[
         TextButton(
           onPressed: () => Navigator.of(ctx).pop(false),
-          child: Text(cancelText, style: const TextStyle(fontSize: 17, color: AppColors.inkSub)),
+          child: Text(
+            cancelText,
+            style: const TextStyle(fontSize: 17, color: AppColors.inkSub),
+          ),
         ),
         TextButton(
           onPressed: () => Navigator.of(ctx).pop(true),
           child: Text(
             confirmText,
-            style: TextStyle(fontSize: 17, fontWeight: FontWeight.w800, color: danger ? AppColors.red : AppColors.green),
+            style: TextStyle(
+              fontSize: 17,
+              fontWeight: FontWeight.w800,
+              color: danger ? AppColors.red : AppColors.green,
+            ),
           ),
         ),
       ],
@@ -352,7 +452,12 @@ class EmptyHint extends StatelessWidget {
   final String title;
   final String subtitle;
 
-  const EmptyHint({super.key, required this.icon, required this.title, this.subtitle = ''});
+  const EmptyHint({
+    super.key,
+    required this.icon,
+    required this.title,
+    this.subtitle = '',
+  });
 
   @override
   Widget build(BuildContext context) {
@@ -364,11 +469,26 @@ class EmptyHint extends StatelessWidget {
           children: <Widget>[
             Icon(icon, size: 64, color: AppColors.borderStrong),
             const SizedBox(height: 14),
-            Text(title, style: const TextStyle(fontSize: 21, fontWeight: FontWeight.w700, color: AppColors.inkSub)),
+            Text(
+              title,
+              style: const TextStyle(
+                fontSize: 21,
+                fontWeight: FontWeight.w700,
+                color: AppColors.inkSub,
+              ),
+            ),
             if (subtitle.isNotEmpty)
               Padding(
                 padding: const EdgeInsets.only(top: 8),
-                child: Text(subtitle, textAlign: TextAlign.center, style: const TextStyle(fontSize: 15, color: AppColors.inkMuted, height: 1.5)),
+                child: Text(
+                  subtitle,
+                  textAlign: TextAlign.center,
+                  style: const TextStyle(
+                    fontSize: 15,
+                    color: AppColors.inkMuted,
+                    height: 1.5,
+                  ),
+                ),
               ),
           ],
         ),
@@ -376,6 +496,7 @@ class EmptyHint extends StatelessWidget {
     );
   }
 }
+
 /// 公共的编辑密码确认弹窗：保存修改/回礼前校验。
 Future<bool> askEditPasswordDialog(BuildContext context) async {
   final app = AppScope.of(context);
@@ -410,31 +531,66 @@ Future<bool> askEditPasswordDialog(BuildContext context) async {
         }
 
         return AlertDialog(
-          title: const Text('验证编辑密码', style: TextStyle(fontSize: 20, fontWeight: FontWeight.w800)),
+          title: const Text(
+            '验证编辑密码',
+            style: TextStyle(fontSize: 20, fontWeight: FontWeight.w800),
+          ),
           content: Column(
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: <Widget>[
-              const Text('保存前，请输入编辑密码', style: TextStyle(fontSize: 16, color: AppColors.inkSub)),
+              const Text(
+                '保存前，请输入编辑密码',
+                style: TextStyle(fontSize: 16, color: AppColors.inkSub),
+              ),
               const SizedBox(height: 14),
-              PasswordField(controller: ctrl, hint: '编辑密码', enabled: !checking, onSubmitted: (_) => confirm()),
+              PasswordField(
+                controller: ctrl,
+                hint: '编辑密码',
+                enabled: !checking,
+                onSubmitted: (_) => confirm(),
+              ),
               if (err != null)
                 Padding(
                   padding: const EdgeInsets.only(top: 10),
-                  child: Text(err!, style: const TextStyle(fontSize: 15, color: AppColors.red, fontWeight: FontWeight.w700)),
+                  child: Text(
+                    err!,
+                    style: const TextStyle(
+                      fontSize: 15,
+                      color: AppColors.red,
+                      fontWeight: FontWeight.w700,
+                    ),
+                  ),
                 ),
             ],
           ),
           actions: <Widget>[
             TextButton(
               onPressed: checking ? null : () => Navigator.of(ctx).pop(false),
-              child: const Text('取消', style: TextStyle(fontSize: 17, color: AppColors.inkSub)),
+              child: const Text(
+                '取消',
+                style: TextStyle(fontSize: 17, color: AppColors.inkSub),
+              ),
             ),
             TextButton(
               onPressed: checking ? null : confirm,
               child: checking
-                  ? const SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2.2, color: AppColors.red))
-                  : const Text('确认', style: TextStyle(fontSize: 17, fontWeight: FontWeight.w800, color: AppColors.red)),
+                  ? const SizedBox(
+                      width: 18,
+                      height: 18,
+                      child: CircularProgressIndicator(
+                        strokeWidth: 2.2,
+                        color: AppColors.red,
+                      ),
+                    )
+                  : const Text(
+                      '确认',
+                      style: TextStyle(
+                        fontSize: 17,
+                        fontWeight: FontWeight.w800,
+                        color: AppColors.red,
+                      ),
+                    ),
             ),
           ],
         );

@@ -29,7 +29,11 @@ class StatsScreen extends StatelessWidget {
                     padding: const EdgeInsets.only(left: 4, bottom: 12),
                     child: Text(
                       '不含回收站里的记录 · 正式库 v${app.main.version}',
-                      style: const TextStyle(fontSize: 14, color: AppColors.inkMuted, fontWeight: FontWeight.w600),
+                      style: const TextStyle(
+                        fontSize: 14,
+                        color: AppColors.inkMuted,
+                        fontWeight: FontWeight.w600,
+                      ),
                     ),
                   ),
                   _StatCard(
@@ -59,7 +63,9 @@ class StatsScreen extends StatelessWidget {
                   _StatCard(
                     title: '已回礼',
                     value: '${s.doneCount} 笔',
-                    sub: s.totalOver > 0 ? '其中我方多送合计 ${fmtYuan(s.totalOver)}' : '已还清或我方多送的记录',
+                    sub: s.totalOver > 0
+                        ? '其中我方多送合计 ${fmtYuan(s.totalOver)}'
+                        : '已还清或我方多送的记录',
                     color: AppColors.green,
                     bg: AppColors.card,
                     icon: Icons.check_circle_outline,
@@ -111,7 +117,10 @@ class _StatCard extends StatelessWidget {
             Container(
               width: 50,
               height: 50,
-              decoration: BoxDecoration(color: color.withValues(alpha: 0.10), borderRadius: BorderRadius.circular(16)),
+              decoration: BoxDecoration(
+                color: color.withValues(alpha: 0.10),
+                borderRadius: BorderRadius.circular(16),
+              ),
               child: Icon(icon, color: color, size: 26),
             ),
             const SizedBox(width: 14),
@@ -119,11 +128,33 @@ class _StatCard extends StatelessWidget {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: <Widget>[
-                  Text(title, style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w800, color: AppColors.inkSub)),
+                  Text(
+                    title,
+                    style: const TextStyle(
+                      fontSize: 16,
+                      fontWeight: FontWeight.w800,
+                      color: AppColors.inkSub,
+                    ),
+                  ),
                   const SizedBox(height: 4),
-                  Text(value, style: TextStyle(fontSize: 29, fontWeight: FontWeight.w900, color: color, letterSpacing: -0.5)),
+                  Text(
+                    value,
+                    style: TextStyle(
+                      fontSize: 29,
+                      fontWeight: FontWeight.w900,
+                      color: color,
+                      letterSpacing: -0.5,
+                    ),
+                  ),
                   const SizedBox(height: 4),
-                  Text(sub, style: const TextStyle(fontSize: 14, color: AppColors.inkSub, height: 1.4)),
+                  Text(
+                    sub,
+                    style: const TextStyle(
+                      fontSize: 14,
+                      color: AppColors.inkSub,
+                      height: 1.4,
+                    ),
+                  ),
                 ],
               ),
             ),
