@@ -152,10 +152,10 @@ jobs:
             人情簿 v${{ needs.meta.outputs.version }}（构建 #${{ github.run_number }}）
 
             本次更新：
-            - 管理员在 Gitee 改权限后，重进或刷新 App 自动识别，输入一次编辑密码即可直接编辑，不用退出重登
-            - “听名字找人”移到顶部大按钮；搜索框缩小放到话筒旁边
-            - 待回礼朗读改为“还差对方多少”，已送礼改为“还欠我多少”
-            - 保留 v1.2.0 的首页三分类、语速音高、提醒、离线同步、备份恢复与 Excel 导出
+            - 管理员可在 App「设置 → 成员管理」直接切换编辑者/只读，也可按 Gitee 用户名添加成员，对方刷新或重进自动生效
+            - 新增「家庭相册」：照片/短视频存到人情簿数据仓库的 Release 附件，管理员和编辑者可上传，只读成员可看，删除限上传者和管理员
+            - 相册支持容量上限、单个视频上限、保留天数与自动清理，所有成员共享设置
+            - 更新源优先读取 Gitee，减少 CDN 缓存导致收不到更新的情况
 
             同一版本同时提供 iOS 与安卓安装包：
             - `renqing-ios-v${{ needs.meta.outputs.version }}.ipa`：iOS 包（Ad-hoc 签名，用 TrollStore 打开安装）
@@ -183,7 +183,7 @@ jobs:
           base = f"https://github.com/3449919932/renqing-app/releases/download/v{v}"
           data = {
               "version": v,
-              "notes": f"人情簿 v{v}（构建 #{os.environ['RUN_NUMBER']}）\n新增：管理员改权限后重进/刷新自动识别并启用编辑；听名字找人移到顶部，搜索缩小移到话筒旁；待回礼朗读改为“还差对方多少”，已送礼改为“还欠我多少”。",
+              "notes": f"人情簿 v{v}（构建 #{os.environ['RUN_NUMBER']}）\n新增：管理员可在 App 内成员管理切换编辑者/只读；新增家庭相册（Release 附件存照片和短视频，支持容量上限与自动清理）。",
               "androidUrl": f"{base}/renqing-android-v{v}.apk",
               "androidSha256": os.environ['APK_SHA'],
               "iosUrl": f"{base}/renqing-ios-v{v}.ipa",
