@@ -1,9 +1,9 @@
 {
   "version": "1.2.1",
   "notes": "人情簿 v1.2.1（构建 #38）\n新增：管理员改权限后重进/刷新自动识别并启用编辑；听名字找人移到顶部，搜索缩小移到话筒旁；待回礼朗读改为“还差对方多少”，已送礼改为“还欠我多少”。",
-  "androidUrl": "https://github.com/3449919932/renqing-app/releases/download/v1.2.1/renqing-android-v1.2.1.apk",
+  "androidUrl": "https://gitee.com/dafeiyu_x/renqingpu-updata/releases/download/v1.2.1/renqing-android-v1.2.1.apk",
   "androidSha256": "b10f4a99f4dab53a6a0575377451b5218f0508688b67ba57669814bdbac72433",
-  "iosUrl": "https://github.com/3449919932/renqing-app/releases/download/v1.2.1/renqing-ios-v1.2.1.ipa",
+  "iosUrl": "https://gitee.com/dafeiyu_x/renqingpu-updata/releases/download/v1.2.1/renqing-ios-v1.2.1.ipa",
   "iosSha256": "0a2bae5b10b668d083374857fd43aa01674add4b7b81cb6a50eb5b8f65e9a962",
-  "pageUrl": "https://github.com/3449919932/renqing-app/releases/tag/v1.2.1"
+  "pageUrl": "https://gitee.com/dafeiyu_x/renqingpu-updata/releases/tag/v1.2.1"
 }
