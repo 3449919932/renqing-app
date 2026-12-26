@@ -56,6 +56,10 @@ dev_dependencies:
 # For information on the generic Dart part of this file, see the
 # following page: https://dart.dev/tools/pub/pubspec
 
+dependency_overrides:
+  # 2.12.6 使用了新版 Swift 的 isolation: 语法，当前 macOS 构建机 Xcode 不支持，固定到 2.12.0
+  video_player_avfoundation: 2.12.0
+
 # The following section is specific to Flutter packages.
 flutter:
 
