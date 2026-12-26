@@ -335,86 +335,25 @@ class _DueCard extends StatelessWidget {
                             height: 1.4,
                           ),
                         ),
-                        if (record.remindDate.isNotEmpty ||
-                            record.photo.isNotEmpty) ...<Widget>[
+                        if (record.photo.isNotEmpty) ...<Widget>[
                           const SizedBox(height: 6),
-                          Wrap(
-                            spacing: 8,
-                            runSpacing: 4,
+                          const Row(
+                            mainAxisSize: MainAxisSize.min,
                             children: <Widget>[
-                              if (record.remindDate.isNotEmpty)
-                                Container(
-                                  padding: const EdgeInsets.symmetric(
-                                    horizontal: 8,
-                                    vertical: 3,
-                                  ),
-                                  decoration: BoxDecoration(
-                                    color:
-                                        record.remindDate.compareTo(
-                                              todayYmd(),
-                                            ) <=
-                                            0
-                                        ? AppColors.redSoft
-                                        : AppColors.amberSoft,
-                                    borderRadius: BorderRadius.circular(999),
-                                  ),
-                                  child: Row(
-                                    mainAxisSize: MainAxisSize.min,
-                                    children: <Widget>[
-                                      Icon(
-                                        Icons.alarm_rounded,
-                                        size: 14,
-                                        color:
-                                            record.remindDate.compareTo(
-                                                  todayYmd(),
-                                                ) <=
-                                                0
-                                            ? AppColors.red
-                                            : AppColors.amber,
-                                      ),
-                                      const SizedBox(width: 3),
-                                      Text(
-                                        record.remindDate.compareTo(
-                                                  todayYmd(),
-                                                ) <=
-                                                0
-                                            ? '今天该回礼（${record.remindDate}）'
-                                            : '提醒：${record.remindDate}',
-                                        style: TextStyle(
-                                          fontSize: 13,
-                                          fontWeight: FontWeight.w800,
-                                          color:
-                                              record.remindDate.compareTo(
-                                                    todayYmd(),
-                                                  ) <=
-                                                  0
-                                              ? AppColors.red
-                                              : AppColors.amber,
-                                        ),
-                                      ),
-                                    ],
-                                  ),
+                              Icon(
+                                Icons.photo_outlined,
+                                size: 14,
+                                color: AppColors.inkMuted,
+                              ),
+                              SizedBox(width: 3),
+                              Text(
+                                '有凭证',
+                                style: TextStyle(
+                                  fontSize: 13,
+                                  color: AppColors.inkMuted,
+                                  fontWeight: FontWeight.w700,
                                 ),
-                              if (record.photo.isNotEmpty)
-                                const Row(
-                                  mainAxisSize: MainAxisSize.min,
-                                  children: <Widget>[
-                                    Icon(
-                                      Icons.photo_outlined,
-                                      size: 14,
-                                      color: AppColors.inkMuted,
-                                    ),
-                                    SizedBox(width: 3),
-                                    Text(
-                                      '有凭证',
-                                      style: TextStyle(
-                                        fontSize: 13,
-                                        color: AppColors.inkMuted,
-                                        fontWeight: FontWeight.w700,
-                                      ),
-                                    ),
-                                  ],
-                                ),
+                              ),
                             ],
                           ),
                         ],
@@ -460,7 +399,7 @@ class _DueCard extends StatelessWidget {
   }
 }
 
-/// 点击回礼：填写本次回礼金额和备注，保存后按金额自动归到“已回礼”。
+/// 点击回礼：填写本次回礼金额和备注，保存后按金额自动归到待回礼/已回礼/已送礼。
 class _ReturnGiftScreen extends StatefulWidget {
   final RecordModel record;
 
@@ -561,12 +500,13 @@ class _ReturnGiftScreenState extends State<_ReturnGiftScreen> {
         return;
       }
       final newBalance = rec.moneyIn - rec.moneyBack;
-      final done = newBalance <= 0;
       final msg = !res.synced
           ? res.message
-          : done
-          ? '已回礼，已自动归到「已回礼」'
-          : '已记录本次回礼，还欠 ${fmtYuan(newBalance)}，仍在「待回礼」';
+          : newBalance > 0
+          ? '已记录本次回礼，还欠 ${fmtYuan(newBalance)}，仍在「待回礼」'
+          : newBalance == 0
+          ? '刚好结清，已自动归到「已回礼」'
+          : '回礼已多送 ${fmtYuan(-newBalance)}，已自动归到「已送礼」';
       Navigator.of(
         context,
       ).pop<SaveResult>(SaveResult(ok: true, synced: res.synced, message: msg));
@@ -634,7 +574,7 @@ class _ReturnGiftScreenState extends State<_ReturnGiftScreen> {
                             SizedBox(width: 8),
                             Expanded(
                               child: Text(
-                                '你是编辑成员：确认后会提交管理员审核，审核通过后自动归到「已回礼」。',
+                                '你是编辑成员：确认后直接保存并同步，系统会按金额自动归到「待回礼 / 已回礼 / 已送礼」。',
                                 style: TextStyle(
                                   fontSize: 14,
                                   color: AppColors.amber,
@@ -745,7 +685,7 @@ class _ReturnGiftScreenState extends State<_ReturnGiftScreen> {
                         padding: const EdgeInsets.only(top: 8, left: 2),
                         child: Text(
                           previewBalance <= 0
-                              ? '确认后自动归到「已回礼」'
+                              ? '确认后按金额自动归类（结清进「已回礼」，多送进「已送礼」）'
                               : '确认后还欠 ${fmtYuan(previewBalance)}，仍留在「待回礼」',
                           style: TextStyle(
                             fontSize: 14,

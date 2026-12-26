@@ -1,3 +1,5 @@
+import 'dart:typed_data';
+
 import 'package:flutter/foundation.dart'
     show TargetPlatform, defaultTargetPlatform;
 import 'package:flutter/services.dart';
@@ -7,11 +9,24 @@ import 'package:flutter/services.dart';
 class NativeBridge {
   static const MethodChannel _channel = MethodChannel('renqing/native');
 
+  /// 全局朗读参数：由设置页保存后传入原生端（语速 0.6~1.4，音高 0.8~1.2）。
+  static double speechRate = 1.0;
+  static double speechPitch = 1.0;
+
+  static void setSpeechStyle({required double rate, required double pitch}) {
+    speechRate = rate.clamp(0.6, 1.4);
+    speechPitch = pitch.clamp(0.8, 1.2);
+  }
+
   static Future<void> speak(String text) async {
     final t = text.trim();
     if (t.isEmpty) return;
     try {
-      await _channel.invokeMethod<void>('speak', <String, dynamic>{'text': t});
+      await _channel.invokeMethod<void>('speak', <String, dynamic>{
+        'text': t,
+        'rate': speechRate,
+        'pitch': speechPitch,
+      });
     } on PlatformException catch (e) {
       throw Exception(e.message ?? '朗读失败');
     } on MissingPluginException {
@@ -130,7 +145,7 @@ class NativeBridge {
     }
   }
 
-  /// 把文本写成文件后调用系统分享（CSV 用）。
+  /// 把文本写成文件后调用系统分享（CSV / JSON 用）。
   static Future<void> shareFile({
     required String fileName,
     required String content,
@@ -146,6 +161,36 @@ class NativeBridge {
       throw Exception(e.message ?? '分享失败');
     } on MissingPluginException {
       throw Exception('当前设备不支持分享文件');
+    }
+  }
+
+  /// 把二进制文件（Excel .xlsx）写成文件后调用系统分享。
+  static Future<void> shareBytes({
+    required String fileName,
+    required Uint8List bytes,
+    String mime = 'application/octet-stream',
+  }) async {
+    try {
+      await _channel.invokeMethod<void>('shareBytes', <String, dynamic>{
+        'fileName': fileName,
+        'bytes': bytes,
+        'mime': mime,
+      });
+    } on PlatformException catch (e) {
+      throw Exception(e.message ?? '分享失败');
+    } on MissingPluginException {
+      throw Exception('当前设备不支持分享文件');
+    }
+  }
+
+  /// 选择本机文件（备份恢复用），返回临时文件路径；取消返回 null。
+  static Future<String?> pickFile() async {
+    try {
+      return await _channel.invokeMethod<String>('pickFile');
+    } on PlatformException catch (e) {
+      throw Exception(e.message ?? '选择文件失败');
+    } on MissingPluginException {
+      throw Exception('当前设备不支持选择文件');
     }
   }
 

@@ -36,6 +36,8 @@ class MainActivity : FlutterActivity() {
     private var ttsInitDone = false
     private var ttsReady = false
     private var ttsInitError: String? = null
+    private var speechRate: Float = 1.0f
+    private var speechPitch: Float = 1.0f
     private val pendingSpeaks = mutableListOf<Pair<String, MethodChannel.Result>>()
 
     private var pendingOcrResult: MethodChannel.Result? = null
@@ -46,7 +48,9 @@ class MainActivity : FlutterActivity() {
     private val reqVoice = 1003
     private val reqPhotoCamera = 1004
     private val reqPhotoGallery = 1005
+    private val reqPickFile = 1006
     private val reqNotifPerm = 2001
+    private var pendingPickResult: MethodChannel.Result? = null
     private var pendingPhotoResult: MethodChannel.Result? = null
     private var photoCameraFile: File? = null
 
@@ -126,7 +130,14 @@ class MainActivity : FlutterActivity() {
             when (call.method) {
                 "speak" -> {
                     val text = call.argument<String>("text") ?: ""
+                    speechRate = (call.argument<Number>("rate")?.toFloat() ?: 1.0f).coerceIn(0.6f, 1.4f)
+                    speechPitch = (call.argument<Number>("pitch")?.toFloat() ?: 1.0f).coerceIn(0.8f, 1.2f)
                     if (text.isBlank()) result.success(null) else speak(text, result)
+                }
+                "setSpeechStyle" -> {
+                    speechRate = (call.argument<Number>("rate")?.toFloat() ?: 1.0f).coerceIn(0.6f, 1.4f)
+                    speechPitch = (call.argument<Number>("pitch")?.toFloat() ?: 1.0f).coerceIn(0.8f, 1.2f)
+                    result.success(null)
                 }
                 "recognizeText" -> {
                     val source = call.argument<String>("source") ?: "camera"
@@ -178,6 +189,15 @@ class MainActivity : FlutterActivity() {
                     val mime = call.argument<String>("mime") ?: "text/csv"
                     shareFile(fileName, content, mime, result)
                 }
+                "shareBytes" -> {
+                    val fileName = call.argument<String>("fileName") ?: "renqing.bin"
+                    val bytes = call.argument<ByteArray>("bytes") ?: ByteArray(0)
+                    val mime = call.argument<String>("mime") ?: "application/octet-stream"
+                    shareBytes(fileName, bytes, mime, result)
+                }
+                "pickFile" -> {
+                    pickFile(result)
+                }
                 "downloadAndInstall" -> {
                     val url = call.argument<String>("url") ?: ""
                     val sha = call.argument<String>("sha256") ?: ""
@@ -218,7 +238,8 @@ class MainActivity : FlutterActivity() {
             result.error("TTS_INIT_FAIL", "手机文字转语音不可用", null)
             return
         }
-        engine.setSpeechRate(0.9f)
+        engine.setSpeechRate((0.9f * speechRate).coerceIn(0.3f, 2.0f))
+        engine.setPitch(speechPitch.coerceIn(0.5f, 2.0f))
         val code = try {
             engine.speak(text, TextToSpeech.QUEUE_FLUSH, null, "renqing_${System.currentTimeMillis()}")
         } catch (e: Exception) {
@@ -323,6 +344,41 @@ class MainActivity : FlutterActivity() {
             result.success(null)
         } catch (e: Exception) {
             result.error("SHARE_FAIL", "生成清单失败：${e.message ?: "未知错误"}", e.message)
+        }
+    }
+
+    private fun shareBytes(fileName: String, bytes: ByteArray, mime: String, result: MethodChannel.Result) {
+        try {
+            val dir = File(cacheDir, "exports")
+            if (!dir.exists()) dir.mkdirs()
+            val safeName = fileName.replace("/", "_").replace("\\", "_")
+            val f = File(dir, safeName)
+            f.writeBytes(bytes)
+            val uri = FileProvider.getUriForFile(this, "$packageName.fileprovider", f)
+            val send = Intent(Intent.ACTION_SEND).apply {
+                type = mime
+                putExtra(Intent.EXTRA_STREAM, uri)
+                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            }
+            startActivity(Intent.createChooser(send, "分享文件"))
+            result.success(null)
+        } catch (e: Exception) {
+            result.error("SHARE_FAIL", "生成文件失败：${e.message ?: "未知错误"}", e.message)
+        }
+    }
+
+    private fun pickFile(result: MethodChannel.Result) {
+        pendingPickResult?.success(null)
+        pendingPickResult = result
+        try {
+            val intent = Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
+                addCategory(Intent.CATEGORY_OPENABLE)
+                type = "*/*"
+            }
+            startActivityForResult(intent, reqPickFile)
+        } catch (e: Exception) {
+            pendingPickResult = null
+            result.error("PICK_FAIL", "没有找到文件选择器：${e.message}", e.message)
         }
     }
 
@@ -512,6 +568,31 @@ class MainActivity : FlutterActivity() {
                 result.success(b64)
             } catch (e: Exception) {
                 result.error("COMPRESS_FAIL", "处理照片失败：${e.message}", null)
+            }
+            return
+        }
+        if (requestCode == reqPickFile) {
+            val result = pendingPickResult ?: return
+            pendingPickResult = null
+            if (resultCode != RESULT_OK) {
+                result.success(null)
+                return
+            }
+            try {
+                val uri = data?.data
+                if (uri == null) {
+                    result.error("PICK_FAIL", "没有选中文件", null)
+                    return
+                }
+                val dir = File(cacheDir, "restore")
+                if (!dir.exists()) dir.mkdirs()
+                val out = File(dir, "restore_${System.currentTimeMillis()}.json")
+                contentResolver.openInputStream(uri)?.use { input ->
+                    out.outputStream().use { output -> input.copyTo(output) }
+                } ?: throw Exception("无法打开文件")
+                result.success(out.absolutePath)
+            } catch (e: Exception) {
+                result.error("PICK_FAIL", "读取文件失败：${e.message}", e.message)
             }
             return
         }

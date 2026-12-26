@@ -1,20 +1,24 @@
 import 'dart:convert';
 
+import 'package:archive/archive.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
+import 'package:renqing_app/core/backup_service.dart';
 import 'package:renqing_app/core/bulk_import.dart';
 import 'package:renqing_app/core/crypto.dart';
 import 'package:renqing_app/core/export_service.dart';
 import 'package:renqing_app/core/format.dart';
 import 'package:renqing_app/core/ocr_parser.dart';
 import 'package:renqing_app/core/update_service.dart';
+import 'package:renqing_app/core/xlsx_service.dart';
 import 'package:renqing_app/data/models.dart';
 import 'package:renqing_app/domain/ledger.dart';
 import 'package:renqing_app/sync/gitee_client.dart';
 import 'package:renqing_app/sync/sync_service.dart';
 
 void main() {
+  _v120Tests();
   group('姓名搜索', () {
     RecordModel rec(String name, {String event = '', String remark = ''}) =>
         RecordModel(
@@ -115,14 +119,21 @@ void main() {
 
     test('状态分类', () {
       expect(rec(moneyIn: 80000).isDue, true);
-      expect(rec(moneyIn: 80000).statusLabel, '待还礼');
+      expect(rec(moneyIn: 80000).statusLabel, '待回礼');
       expect(rec(moneyIn: 80000, moneyBack: 30000).isDue, true);
       expect(rec(moneyIn: 80000, moneyBack: 30000).statusLabel, '部分回礼');
       expect(rec(moneyIn: 80000).balance, 80000);
       expect(rec(moneyIn: 80000, moneyBack: 80000).isDone, true);
-      expect(rec(moneyIn: 80000, moneyBack: 80000).statusLabel, '已还礼');
-      expect(rec(moneyIn: 80000, moneyBack: 100000).isDone, true);
-      expect(rec(moneyIn: 80000, moneyBack: 100000).statusLabel, '我方多送');
+      expect(rec(moneyIn: 80000, moneyBack: 80000).isReturned, true);
+      expect(rec(moneyIn: 80000, moneyBack: 80000).isGiftGiven, false);
+      expect(rec(moneyIn: 80000, moneyBack: 80000).statusLabel, '已回礼');
+      expect(rec(moneyIn: 80000, moneyBack: 100000).isDone, false);
+      expect(rec(moneyIn: 80000, moneyBack: 100000).isGiftGiven, true);
+      expect(rec(moneyIn: 80000, moneyBack: 100000).statusLabel, '已送礼');
+      expect(rec(moneyIn: 0, moneyBack: 50000).isGiftGiven, true);
+      expect(rec(moneyIn: 0, moneyBack: 0).isDue, false);
+      expect(rec(moneyIn: 0, moneyBack: 0).isReturned, false);
+      expect(rec(moneyIn: 0, moneyBack: 0).isGiftGiven, false);
       expect(rec(moneyIn: 80000, deleted: true).isDue, false);
       expect(rec(moneyIn: 80000, deleted: true).isDone, false);
       expect(rec().isDone, false);
@@ -152,7 +163,8 @@ void main() {
       expect(s.totalBack, 190000);
       expect(s.dueCount, 2);
       expect(s.totalDue, 80000 + 50000);
-      expect(s.doneCount, 2);
+      expect(s.doneCount, 1);
+      expect(s.giftCount, 1);
       expect(s.totalOver, 30000);
       expect(s.deletedCount, 1);
     });
@@ -458,7 +470,7 @@ void main() {
             updateTime: '2026-12-20T00:00:00',
           ),
         );
-      final sha1 = await adminSync.pushMain(m0, sha: null);
+      final sha1 = await adminSync.pushMain(m0);
       expect(sha1, isNotEmpty);
       // 仓库里是密文，不含明文姓名
       expect(store['data/main.json|master']!.contains('张三'), false);
@@ -503,7 +515,7 @@ void main() {
       expect(list.skipped, 0);
       expect(list.items.first.apply.data.name, '李四');
       final merged = applyPending(pulled.data, list.items.first.apply);
-      final sha2 = await adminSync.pushMain(merged, sha: pulled.sha);
+      final sha2 = await adminSync.pushMain(merged, expectedSha: pulled.sha);
       expect(sha2 != sha1, true);
       await adminSync.deletePending(list.items.first, reason: 'approve');
       final list2 = await adminSync.listPending();
@@ -512,14 +524,17 @@ void main() {
       expect(pulled2!.data.version, 2);
       expect(pulled2.data.list.length, 2);
 
-      // 1.0.3 起：本机 sha 过期不再报错，写前会重新取远端最新 sha 再更新
-      final sha3 = await adminSync.pushMain(merged, sha: pulled.sha);
-      expect(sha3 != sha2, true);
+      // 1.2.0 起：本机 sha 过期必须报冲突，禁止静默覆盖其他设备的新改动
+      await expectLater(
+        adminSync.pushMain(merged, expectedSha: pulled.sha),
+        throwsA(isA<GiteeConflictException>()),
+      );
       final pulled3 = await adminSync.pullMain();
       expect(pulled3!.data.version, 2);
+      expect(pulled3.sha, sha2);
     });
 
-    test('仓库已有文件但本机 sha 为空时自动对齐 sha 重试', () async {
+    test('仓库已有文件但本机预期为空时抛冲突，不静默覆盖；带对 sha 才更新', () async {
       var remote = 'old-ciphertext';
       var remoteSha = 'blob-old';
       var putSawSha = '';
@@ -580,12 +595,23 @@ void main() {
         token: 't',
         httpClient: mock,
       );
+      await expectLater(
+        client.putFile(
+          pathInRepo: 'data/main.json',
+          contentText: 'new-ciphertext',
+          message: 'update',
+          branch: 'master',
+          expectedSha: '',
+        ),
+        throwsA(isA<GiteeConflictException>()),
+      );
+      expect(remote, 'old-ciphertext');
       final newSha = await client.putFile(
         pathInRepo: 'data/main.json',
         contentText: 'new-ciphertext',
         message: 'update',
         branch: 'master',
-        sha: null,
+        expectedSha: 'blob-old',
       );
       expect(putSawSha, 'blob-old');
       expect(newSha, 'blob-new');
@@ -770,7 +796,7 @@ void main() {
       final desc = describeRecordEdit(old, draft);
       expect(desc, contains('金额'.isEmpty ? '' : '他给我'));
       expect(desc, contains('¥900.00'));
-      expect(desc, contains('提醒日期'));
+      expect(desc, isNot(contains('提醒日期')));
       expect(desc, contains('凭证'));
     });
 
@@ -798,6 +824,145 @@ void main() {
       expect(compareVersions('v1.1.0', '1.1.0'), 0);
       expect(compareVersions('1.0.10', '1.0.9'), greaterThan(0));
       expect(compareVersions('1.0.9', '1.1.0'), lessThan(0));
+    });
+  });
+}
+
+
+void _v120Tests() {
+  group('v1.2.0：分类/提醒/备份/Excel/语音', () {
+    RecordModel rec(String id, int i, int b) => RecordModel(
+      id: id,
+      name: '张$id',
+      event: '结婚',
+      eventDate: '2026-12-20',
+      moneyIn: i,
+      moneyBack: b,
+      createTime: '2026-12-20T00:00:00',
+      updateTime: '2026-12-20T00:00:00',
+    );
+
+    test('三分类与统计口径', () {
+      final d = rec('d', 80000, 30000);
+      final r = rec('r', 80000, 80000);
+      final g = rec('g', 50000, 80000);
+      final pure = rec('p', 0, 30000);
+      expect(d.isDue, true);
+      expect(r.isReturned, true);
+      expect(g.isGiftGiven, true);
+      expect(pure.isGiftGiven, true);
+      final s = computeStats(<RecordModel>[d, r, g, pure]);
+      expect(s.dueCount, 1);
+      expect(s.doneCount, 1);
+      expect(s.giftCount, 2);
+      expect(s.totalOver, 30000 + 30000);
+    });
+
+    test('旧提醒日期迁移成独立提醒且不重复', () {
+      final m = MainData.empty()
+        ..list.add(rec('a', 10000, 0).copyWith(remindDate: '2027-01-10'))
+        ..list.add(rec('b', 10000, 0));
+      final (m2, changed) = migrateLegacyReminders(m);
+      expect(changed, true);
+      expect(m2.reminders.length, 1);
+      expect(m2.reminders.first.title, contains('张a'));
+      expect(m2.reminders.first.date, '2027-01-10');
+      final (m3, changed2) = migrateLegacyReminders(m2);
+      expect(changed2, false);
+      expect(m3.reminders.length, 1);
+    });
+
+    test('完整备份生成、解析和预览', () {
+      final m = MainData(
+        version: 7,
+        updatedAt: '2026-12-26T12:00:00',
+        list: <RecordModel>[
+          rec('a', 10000, 0),
+          rec('b', 10000, 0).copyWith(isDeleted: true),
+        ],
+        reminders: <ReminderItem>[
+          ReminderItem(
+            id: 'r1',
+            title: '去江北参加婚礼',
+            date: '2027-01-01',
+            createTime: '2026-12-26T00:00:00',
+            updateTime: '2026-12-26T00:00:00',
+          ),
+        ],
+      );
+      final text = buildBackupJson(m);
+      final info = parseBackupJson(text);
+      expect(info.activeCount, 1);
+      expect(info.deletedCount, 1);
+      expect(info.reminderCount, 1);
+      expect(info.data.list.length, 2);
+      expect(info.data.reminders.single.title, '去江北参加婚礼');
+      expect(() => parseBackupJson('{"foo":1}'), throwsFormatException);
+      expect(() => parseBackupJson('not json'), throwsFormatException);
+    });
+
+    test('Excel xlsx 包含 4 个分类工作表和中文内容', () {
+      final m = MainData.empty()
+        ..list.add(rec('a', 80000, 0))
+        ..list.add(rec('b', 80000, 80000))
+        ..list.add(rec('c', 50000, 80000));
+      final bytes = buildRecordsXlsx(m);
+      expect(bytes.length > 1000, true);
+      final decoded = ZipDecoder().decodeBytes(bytes);
+      final names = decoded.files.map((f) => f.name).toList();
+      expect(names.contains('[Content_Types].xml'), true);
+      expect(names.contains('xl/workbook.xml'), true);
+      expect(names.contains('xl/worksheets/sheet4.xml'), true);
+      final wb = utf8.decode(
+        decoded.files.firstWhere((f) => f.name == 'xl/workbook.xml').content as List<int>,
+      );
+      expect(wb.contains('待回礼'), true);
+      expect(wb.contains('已回礼'), true);
+      expect(wb.contains('已送礼'), true);
+      expect(wb.contains('全部'), true);
+    });
+
+    test('语音设置 JSON 默认值与范围限制', () {
+      final old = AppConfig.fromJson(<String, dynamic>{
+        'role': 'admin',
+        'nickname': '我',
+        'owner': 'o',
+        'repo': 'r',
+      });
+      expect(old.speechRate, 1.0);
+      expect(old.speechPitch, 1.0);
+      old.speechRate = 9.0;
+      final rate = AppConfig.fromJson(old.toJson()).speechRate;
+      expect(rate, closeTo(1.4, 0.01));
+      final cfg = AppConfig.fromJson(<String, dynamic>{
+        'role': 'admin',
+        'nickname': '我',
+        'owner': 'o',
+        'repo': 'r',
+        'speechRate': 1.25,
+        'speechPitch': 0.9,
+      });
+      expect(cfg.speechRate, closeTo(1.25, 0.001));
+      expect(cfg.speechPitch, closeTo(0.9, 0.001));
+    });
+
+    test('待上传计数 JSON 兼容', () {
+      final c = MainCache(
+        data: MainData.empty(),
+        sha: 's',
+        fetchedAt: '',
+        dirty: true,
+        dirtyCount: 3,
+      );
+      expect(MainCache.fromJson(c.toJson()).dirtyCount, 3);
+      final old = MainCache.fromJson(<String, dynamic>{
+        'data': MainData.empty().toJson(),
+        'sha': 's',
+        'fetchedAt': '',
+        'dirty': true,
+      });
+      expect(old.dirtyCount, 1);
+      expect(old.dirty, true);
     });
   });
 }

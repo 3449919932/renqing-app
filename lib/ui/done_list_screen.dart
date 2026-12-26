@@ -13,7 +13,7 @@ import 'person_search_bar.dart';
 import 'theme.dart';
 import 'widgets.dart';
 
-/// 已回礼列表：显示 什么事情、时间回的礼、他给我多少、我给他多少。
+/// 已回礼列表：双方结清（差额为 0）的记录。
 class DoneListScreen extends StatefulWidget {
   const DoneListScreen({super.key});
 
@@ -154,7 +154,7 @@ class _DoneListScreenState extends State<DoneListScreen> {
                               ),
                               child: Text(
                                 query.isEmpty
-                                    ? '共 ${all.length} 笔已回礼 · 点头像可听两个金额'
+                                    ? '共 ${all.length} 笔已结清 · 点头像可听两个金额'
                                     : '找到 ${list.length} 笔（共 ${all.length} 笔）· 点头像可听',
                                 style: const TextStyle(
                                   fontSize: 15,
@@ -257,7 +257,7 @@ class _DoneCard extends StatelessWidget {
           child: Row(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: <Widget>[
-              PersonAvatar(name: title, size: 52, onTap: () => _speak(context)),
+              PersonAvatar(name: title, size: 76, onTap: () => _speak(context)),
               const SizedBox(width: 12),
               Expanded(
                 child: Column(
@@ -346,17 +346,7 @@ class _DoneCard extends StatelessWidget {
                         ),
                       ],
                     ),
-                    if (record.balance < 0) ...<Widget>[
-                      const SizedBox(height: 8),
-                      Text(
-                        '我方多送 ${fmtYuan(-record.balance)}',
-                        style: const TextStyle(
-                          fontSize: 14,
-                          fontWeight: FontWeight.w800,
-                          color: AppColors.amber,
-                        ),
-                      ),
-                    ],
+
                   ],
                 ),
               ),

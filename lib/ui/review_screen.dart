@@ -47,7 +47,9 @@ class _ReviewScreenState extends State<ReviewScreen> {
       case 'update':
         return '修改';
       case 'delete':
-        return '删除';
+        return '删除（进回收站）';
+      case 'restore':
+        return '从回收站恢复';
     }
     return t;
   }
@@ -106,7 +108,7 @@ class _ReviewScreenState extends State<ReviewScreen> {
   Widget build(BuildContext context) {
     final app = AppScope.of(context);
     final isAdmin = app.role == AppRole.admin;
-    final title = isAdmin ? '待审核' : '待提交';
+    final title = isAdmin ? '待审核' : '待审核（删除/恢复）';
 
     return Scaffold(
       body: SafeArea(
@@ -157,10 +159,10 @@ class _ReviewScreenState extends State<ReviewScreen> {
                 const SizedBox(height: 70),
                 EmptyHint(
                   icon: Icons.fact_check_outlined,
-                  title: '没有待审核的申请',
+                  title: '没有待审核的删除/恢复',
                   subtitle: app.syncing
                       ? '正在拉取…'
-                      : '成员提交修改后会出现在这里，下拉可刷新。\n正式库版本 v${app.main.version}',
+                      : '编辑成员删除或恢复回收站记录时会出现在这里，下拉可刷新。\n正式库版本 v${app.main.version}',
                 ),
               ],
             )
@@ -210,7 +212,7 @@ class _ReviewScreenState extends State<ReviewScreen> {
                 const SizedBox(height: 70),
                 EmptyHint(
                   icon: Icons.outbox_outlined,
-                  title: '没有待提交的申请',
+                  title: '没有待上传的删除/恢复',
                   subtitle: '你保存的修改如果没能立刻上传，会先存在这里；\n联网后下拉或点“刷新”会自动重试提交。',
                 ),
               ],
@@ -225,7 +227,7 @@ class _ReviewScreenState extends State<ReviewScreen> {
                   return Padding(
                     padding: const EdgeInsets.only(left: 4, bottom: 2),
                     child: Text(
-                      '共 ${list.length} 条待提交（本机离线队列）',
+                      '共 ${list.length} 条待上传（删除/恢复需管理员审核）',
                       style: const TextStyle(
                         fontSize: 15,
                         fontWeight: FontWeight.w700,

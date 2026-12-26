@@ -17,6 +17,19 @@ class SettingsScreen extends StatefulWidget {
 }
 
 class _SettingsScreenState extends State<SettingsScreen> {
+  double? _rate;
+  double? _pitch;
+
+  Future<void> _previewSpeech() async {
+    try {
+      await NativeBridge.speak('你好，我是人情簿，这是现在的朗读声音');
+    } catch (e) {
+      if (mounted) {
+        showAppSnack(context, '试听失败：${NativeBridge.friendlyError(e)}', error: true);
+      }
+    }
+  }
+
   Future<void> _refresh() async {
     final app = AppScope.of(context);
     if (app.syncing) return;
@@ -522,6 +535,67 @@ class _SettingsScreenState extends State<SettingsScreen> {
                     ),
                   ),
 
+                  const _SectionLabel('语音朗读'),
+                  AppCard(
+                    padding: const EdgeInsets.fromLTRB(18, 10, 18, 14),
+                    child: Builder(
+                      builder: (context) {
+                        final app = AppScope.of(context);
+                        final cfg = app.config;
+                        final rate = _rate ?? cfg?.speechRate ?? 1.0;
+                        final pitch = _pitch ?? cfg?.speechPitch ?? 1.0;
+                        return Column(
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                          children: <Widget>[
+                            Text('语速：${rate.toStringAsFixed(2)}（慢 0.6 — 快 1.4）',
+                                style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w800)),
+                            Slider(
+                              value: rate.clamp(0.6, 1.4),
+                              min: 0.6,
+                              max: 1.4,
+                              divisions: 16,
+                              activeColor: AppColors.red,
+                              label: rate.toStringAsFixed(2),
+                              onChanged: (v) {
+                                setState(() => _rate = v);
+                              },
+                              onChangeEnd: (v) async {
+                                await app.setSpeechStyle(rate: v);
+                                await _previewSpeech();
+                              },
+                            ),
+                            Text('音高：${pitch.toStringAsFixed(2)}（低沉 0.8 — 清亮 1.2）',
+                                style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w800)),
+                            Slider(
+                              value: pitch.clamp(0.8, 1.2),
+                              min: 0.8,
+                              max: 1.2,
+                              divisions: 8,
+                              activeColor: AppColors.red,
+                              label: pitch.toStringAsFixed(2),
+                              onChanged: (v) {
+                                setState(() => _pitch = v);
+                              },
+                              onChangeEnd: (v) async {
+                                await app.setSpeechStyle(pitch: v);
+                                await _previewSpeech();
+                              },
+                            ),
+                            OutlinedButton.icon(
+                              onPressed: _previewSpeech,
+                              icon: const Icon(Icons.volume_up_rounded),
+                              label: const Text('试听现在的朗读声音', style: TextStyle(fontSize: 17, fontWeight: FontWeight.w800)),
+                              style: OutlinedButton.styleFrom(minimumSize: const Size.fromHeight(48)),
+                            ),
+                            const SizedBox(height: 6),
+                            const Text('只保存在这台手机，所有朗读（点头像、听名字找人、当前语音）统一生效。',
+                                style: TextStyle(fontSize: 13, color: AppColors.inkSub)),
+                          ],
+                        );
+                      },
+                    ),
+                  ),
+
                   const _SectionLabel('软件更新'),
                   AppCard(
                     padding: const EdgeInsets.symmetric(
@@ -656,7 +730,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                       '说明：\n'
                       '· 账本数据用同步密钥做 AES-256-GCM 加密后再存进 Gitee 私有仓库；仓库里只有密文，别人（包括 Git 历史）看不到明文。\n'
                       '· 本机密码只保存 Argon2id 哈希，不保存明文。\n'
-                      '· 正式分支（main.json）只有管理员令牌能写；成员只往 pending 分支提交加密申请，由管理员在本机审核合并。\n'
+                      '· 正式分支（main.json）管理员和编辑成员都能直接编辑；只有删除记录、从回收站恢复需要管理员审核。\n'
                       '· 只读设备的观察者令牌只能读，不能写。\n'
                       '· 查看密码已取消，打开 App 直接进入；编辑密码和回收站密码由管理员统一设置。\n'
                       '· 编辑密码每次打开软件只需验证一次，关掉软件重新打开后才需要再输。\n'

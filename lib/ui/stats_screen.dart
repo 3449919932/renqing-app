@@ -131,14 +131,22 @@ class _StatsScreenState extends State<StatsScreen> {
                     icon: Icons.north_east,
                   ),
                   _StatCard(
-                    title: '已回礼',
+                    title: '已回礼（全部结清）',
                     value: '${s.doneCount} 笔',
-                    sub: s.totalOver > 0
-                        ? '其中我方多送合计 ${fmtYuan(s.totalOver)}'
-                        : '已还清或我方多送的记录',
+                    sub: '他给我和我给他一样多的记录',
                     color: AppColors.green,
                     bg: AppColors.card,
                     icon: Icons.check_circle_outline,
+                  ),
+                  _StatCard(
+                    title: '已送礼（多送 / 纯送礼）',
+                    value: '${s.giftCount} 笔',
+                    sub: s.totalOver > 0
+                        ? '我比对方多送合计 ${fmtYuan(s.totalOver)}'
+                        : '我给他更多的记录',
+                    color: AppColors.amber,
+                    bg: AppColors.amberSoft,
+                    icon: Icons.card_giftcard_rounded,
                   ),
                   _StatCard(
                     title: '回收站',

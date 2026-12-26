@@ -122,11 +122,22 @@ MainData applyPending(MainData main, PendingApply p, {String? nowIso}) {
       }
       list[idx] = list[idx].copyWith(isDeleted: true, updateTime: now);
       break;
+    case 'restore':
+      if (idx < 0) {
+        throw const FormatException('要恢复的记录不存在');
+      }
+      list[idx] = list[idx].copyWith(isDeleted: false, updateTime: now);
+      break;
     default:
       throw FormatException('未知的申请类型：${p.changeType}');
   }
 
-  return MainData(version: main.version + 1, updatedAt: now, list: list);
+  return MainData(
+    version: main.version + 1,
+    updatedAt: now,
+    list: list,
+    reminders: main.reminders,
+  );
 }
 
 /// 统计汇总（不含回收站记录）。
@@ -134,9 +145,10 @@ class StatsSummary {
   int totalIn = 0; // 收到总额
   int totalBack = 0; // 送出总额
   int totalDue = 0; // 我方还欠（待回礼总额）
-  int totalOver = 0; // 我方多送（对方待回）
+  int totalOver = 0; // 已送礼总额（含纯送礼和多送）
   int dueCount = 0;
-  int doneCount = 0;
+  int doneCount = 0; // 已回礼（结清）笔数
+  int giftCount = 0; // 已送礼笔数
   int deletedCount = 0;
   int duePeople = 0;
 }
@@ -155,9 +167,11 @@ StatsSummary computeStats(List<RecordModel> all) {
       s.dueCount++;
       s.totalDue += r.balance;
       dueNames.add(r.name.trim());
-    } else if (r.isDone) {
+    } else if (r.isReturned) {
       s.doneCount++;
-      if (r.balance < 0) s.totalOver += -r.balance;
+    } else if (r.isGiftGiven) {
+      s.giftCount++;
+      s.totalOver += -r.balance;
     }
   }
   s.duePeople = dueNames.where((e) => e.isNotEmpty).length;
@@ -247,7 +261,6 @@ String describeRecordEdit(RecordModel? old, RecordModel draft) {
   cmp('我给他', fmtYuan(old.moneyBack), fmtYuan(draft.moneyBack));
   cmp('回礼日期', old.backDate, draft.backDate);
   cmp('备注', old.remark, draft.remark);
-  cmp('提醒日期', old.remindDate, draft.remindDate);
   if (old.photo != draft.photo) {
     parts.add(draft.photo.isEmpty ? '删除了凭证照片' : '更换了凭证照片');
   }
@@ -255,4 +268,52 @@ String describeRecordEdit(RecordModel? old, RecordModel draft) {
   final ns = draft.isDeleted ? '回收站中' : draft.statusLabel;
   if (os != ns) parts.add('状态从“$os”变为“$ns”');
   return parts.isEmpty ? '保存（内容无变化）' : parts.join('；');
+}
+
+
+/// 把旧版记录里的 remindDate 迁移成独立的 Simple 提醒（保留原记录字段不动，避免旧数据丢失）。
+/// 返回 (新 MainData, 是否新增了提醒)。
+(MainData, bool) migrateLegacyReminders(MainData data) {
+  final existingIds = data.reminders.map((e) => e.id).toSet();
+  final added = <ReminderItem>[];
+  final now = nowIso();
+  for (final r in data.list) {
+    if (r.isDeleted) continue;
+    final d = r.remindDate.trim();
+    if (d.isEmpty || !isValidYmd(d)) continue;
+    final id = 'legacy_${r.id}';
+    if (existingIds.contains(id)) continue;
+    final n = r.name.trim().isEmpty ? '亲友' : r.name.trim();
+    final e = r.event.trim();
+    added.add(
+      ReminderItem(
+        id: id,
+        title: e.isEmpty ? '$n 的事' : '$n $e',
+        date: d,
+        createTime: now,
+        updateTime: now,
+      ),
+    );
+  }
+  if (added.isEmpty) return (data, false);
+  return (
+    MainData(
+      version: data.version,
+      updatedAt: data.updatedAt,
+      list: data.list,
+      reminders: <ReminderItem>[...data.reminders, ...added],
+    ),
+    true,
+  );
+}
+
+/// 提醒排序：日期从近到远。
+List<ReminderItem> sortReminders(List<ReminderItem> items) {
+  final out = List<ReminderItem>.from(items);
+  out.sort((a, b) {
+    final c = a.date.compareTo(b.date);
+    if (c != 0) return c;
+    return a.createTime.compareTo(b.createTime);
+  });
+  return out;
 }

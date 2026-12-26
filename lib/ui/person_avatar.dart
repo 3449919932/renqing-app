@@ -1,6 +1,6 @@
 import 'package:material_ui/material_ui.dart';
 
-/// 姓名首字圆形头像：同一个名字颜色固定；传入 onTap 时右下角带小喇叭，点击触发朗读。
+/// 姓名首字圆角矩形头像：同一个名字颜色固定；传入 onTap 时右下角带小喇叭，点击触发朗读。
 class PersonAvatar extends StatelessWidget {
   final String name;
   final double size;
@@ -9,7 +9,7 @@ class PersonAvatar extends StatelessWidget {
   const PersonAvatar({
     super.key,
     required this.name,
-    this.size = 54,
+    this.size = 76,
     this.onTap,
   });
 
@@ -41,12 +41,14 @@ class PersonAvatar extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final circle = Container(
-      width: size,
-      height: size,
+    final w = size;
+    final h = size * 1.18;
+    final rect = Container(
+      width: w,
+      height: h,
       decoration: BoxDecoration(
         color: _color,
-        shape: BoxShape.circle,
+        borderRadius: BorderRadius.circular(16),
         boxShadow: const <BoxShadow>[
           BoxShadow(
             color: Color(0x1A000000),
@@ -59,7 +61,7 @@ class PersonAvatar extends StatelessWidget {
       child: Text(
         _firstChar,
         style: TextStyle(
-          fontSize: size * 0.46,
+          fontSize: size * 0.54,
           fontWeight: FontWeight.w900,
           color: Colors.white,
           height: 1.0,
@@ -67,7 +69,7 @@ class PersonAvatar extends StatelessWidget {
       ),
     );
 
-    if (onTap == null) return circle;
+    if (onTap == null) return rect;
 
     return Semantics(
       button: true,
@@ -76,18 +78,18 @@ class PersonAvatar extends StatelessWidget {
         behavior: HitTestBehavior.opaque,
         onTap: onTap,
         child: SizedBox(
-          width: size,
-          height: size,
+          width: w,
+          height: h,
           child: Stack(
             clipBehavior: Clip.none,
             children: <Widget>[
-              circle,
+              rect,
               Positioned(
-                right: -2,
-                bottom: -2,
+                right: -3,
+                bottom: -3,
                 child: Container(
-                  width: size * 0.4,
-                  height: size * 0.4,
+                  width: 27,
+                  height: 27,
                   decoration: BoxDecoration(
                     color: Colors.white,
                     shape: BoxShape.circle,
@@ -99,7 +101,7 @@ class PersonAvatar extends StatelessWidget {
                   alignment: Alignment.center,
                   child: Icon(
                     Icons.volume_up_rounded,
-                    size: size * 0.25,
+                    size: 17,
                     color: _color,
                   ),
                 ),

@@ -7,11 +7,14 @@ import Vision
 
 @main
 @objc class AppDelegate: FlutterAppDelegate, FlutterImplicitEngineDelegate, UIImagePickerControllerDelegate,
-  UINavigationControllerDelegate
+  UINavigationControllerDelegate, UIDocumentPickerDelegate
 {
   private let synthesizer = AVSpeechSynthesizer()
   private var ocrResult: FlutterResult?
   private var photoResult: FlutterResult?
+  private var pickFileResult: FlutterResult?
+  private var speechRate: Double = 1.0
+  private var speechPitch: Double = 1.0
 
   private let speechAudioEngine = AVAudioEngine()
   private var speechRecognizer: SFSpeechRecognizer?
@@ -46,7 +49,13 @@ import Vision
       switch call.method {
       case "speak":
         let text = (args?["text"] as? String) ?? ""
+        if let r = (args?["rate"] as? NSNumber)?.doubleValue { self.speechRate = min(1.4, max(0.6, r)) }
+        if let p = (args?["pitch"] as? NSNumber)?.doubleValue { self.speechPitch = min(1.2, max(0.8, p)) }
         self.speak(text)
+        result(nil)
+      case "setSpeechStyle":
+        if let r = (args?["rate"] as? NSNumber)?.doubleValue { self.speechRate = min(1.4, max(0.6, r)) }
+        if let p = (args?["pitch"] as? NSNumber)?.doubleValue { self.speechPitch = min(1.2, max(0.8, p)) }
         result(nil)
       case "recognizeText":
         let source = (args?["source"] as? String) ?? "camera"
@@ -82,6 +91,12 @@ import Vision
         let fileName = (args?["fileName"] as? String) ?? "renqing.csv"
         let content = (args?["content"] as? String) ?? ""
         self.shareFile(fileName: fileName, content: content, result: result)
+      case "shareBytes":
+        let fileName = (args?["fileName"] as? String) ?? "renqing.bin"
+        let data = (args?["bytes"] as? FlutterStandardTypedData)?.data ?? Data()
+        self.shareBytes(fileName: fileName, data: data, result: result)
+      case "pickFile":
+        self.pickFile(result: result)
       case "installIosUpdate":
         let ipaUrl = (args?["ipaUrl"] as? String) ?? ""
         let pageUrl = (args?["pageUrl"] as? String) ?? ""
@@ -108,7 +123,8 @@ import Vision
     synthesizer.stopSpeaking(at: .immediate)
     let utterance = AVSpeechUtterance(string: trimmed)
     utterance.voice = AVSpeechSynthesisVoice(language: "zh-CN")
-    utterance.rate = AVSpeechUtteranceDefaultSpeechRate * 0.9
+    utterance.rate = AVSpeechUtteranceDefaultSpeechRate * Float(0.9 * speechRate)
+    utterance.pitchMultiplier = Float(speechPitch)
     synthesizer.speak(utterance)
   }
 
@@ -374,6 +390,71 @@ import Vision
     host.present(vc, animated: true) {
       result(nil)
     }
+  }
+
+  private func shareBytes(fileName: String, data: Data, result: @escaping FlutterResult) {
+    guard let host = topViewController() else {
+      result(FlutterError(code: "NO_VC", message: "暂时无法打开分享面板", details: nil))
+      return
+    }
+    let safeName = fileName.replacingOccurrences(of: "/", with: "_").replacingOccurrences(of: "\\", with: "_")
+    let url = FileManager.default.temporaryDirectory.appendingPathComponent(safeName)
+    do {
+      try data.write(to: url, options: .atomic)
+    } catch {
+      result(FlutterError(code: "SHARE_FAIL", message: "生成文件失败", details: error.localizedDescription))
+      return
+    }
+    let vc = UIActivityViewController(activityItems: [url], applicationActivities: nil)
+    if let pop = vc.popoverPresentationController {
+      pop.sourceView = host.view
+      pop.sourceRect = CGRect(x: host.view.bounds.midX, y: host.view.bounds.maxY - 80, width: 1, height: 1)
+      pop.permittedArrowDirections = []
+    }
+    host.present(vc, animated: true) {
+      result(nil)
+    }
+  }
+
+  private func pickFile(result: @escaping FlutterResult) {
+    guard let host = topViewController() else {
+      result(FlutterError(code: "NO_VC", message: "暂时无法打开文件选择器", details: nil))
+      return
+    }
+    pickFileResult = result
+    let picker = UIDocumentPickerViewController(
+      documentTypes: ["public.json", "public.text", "public.data"],
+      in: .open
+    )
+    picker.delegate = self
+    picker.allowsMultipleSelection = false
+    host.present(picker, animated: true)
+  }
+
+  func documentPicker(_ controller: UIDocumentPickerViewController, didPickDocumentsAt urls: [URL]) {
+    guard let pending = pickFileResult else { return }
+    pickFileResult = nil
+    guard let url = urls.first else {
+      pending(nil)
+      return
+    }
+    let scoped = url.startAccessingSecurityScopedResource()
+    defer { if scoped { url.stopAccessingSecurityScopedResource() } }
+    do {
+      let data = try Data(contentsOf: url)
+      let out = FileManager.default.temporaryDirectory
+        .appendingPathComponent("renqing_restore_\(Int(Date().timeIntervalSince1970)).json")
+      try data.write(to: out, options: .atomic)
+      pending(out.path)
+    } catch {
+      pending(FlutterError(code: "PICK_FAIL", message: "读取文件失败", details: error.localizedDescription))
+    }
+  }
+
+  func documentPickerWasCancelled(_ controller: UIDocumentPickerViewController) {
+    let pending = pickFileResult
+    pickFileResult = nil
+    pending?(nil)
   }
 
   private func installIosUpdate(ipaUrl: String, pageUrl: String, result: @escaping FlutterResult) {

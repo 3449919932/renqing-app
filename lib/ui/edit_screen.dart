@@ -417,12 +417,6 @@ class _EditScreenState extends State<EditScreen> {
       setState(() => _error = '“他给我”和“我给他”不能都为 0，至少填一个');
       return;
     }
-    final remindRaw = _remindDate.text.trim();
-    if (remindRaw.isNotEmpty && !isValidYmd(remindRaw)) {
-      setState(() => _error = '回礼提醒日期格式应为 2027-01-10（也可以点右侧日历选择）');
-      return;
-    }
-
     final event = _event.text.trim().isEmpty ? '接收' : _event.text.trim();
 
     // 同名、同事由或金额接近：保存前提醒，防老人重复记账。
@@ -460,7 +454,7 @@ class _EditScreenState extends State<EditScreen> {
       moneyBack: backCents,
       backDate: backDate,
       remark: _remark.text.trim(),
-      remindDate: remindRaw,
+      remindDate: '',
       photo: _photo,
       history: old?.history ?? <RecordChange>[],
       createTime: _isNew ? now : (old?.createTime ?? now),
@@ -561,7 +555,7 @@ class _EditScreenState extends State<EditScreen> {
         child: Column(
           children: <Widget>[
             AppTopBar(
-              title: _isNew ? (widget.defaultDone ? '新增已回礼' : '新增记录') : '编辑记录',
+              title: _isNew ? (widget.defaultDone ? '新增记录' : '新增记录') : '编辑记录',
               leading: BackTextButton(onTap: () => Navigator.of(context).pop()),
             ),
             Expanded(
@@ -596,7 +590,7 @@ class _EditScreenState extends State<EditScreen> {
                             SizedBox(width: 8),
                             Expanded(
                               child: Text(
-                                '你是编辑成员：保存后会提交给管理员审核，审核通过才写入正式账本。',
+                                '你是编辑成员：可直接新增/修改记录；删除和回收站里的恢复操作才需要管理员审核。',
                                 style: TextStyle(
                                   fontSize: 14,
                                   color: AppColors.amber,
@@ -631,7 +625,7 @@ class _EditScreenState extends State<EditScreen> {
                             SizedBox(width: 8),
                             Expanded(
                               child: Text(
-                                '从「已回礼」新增：填好“他给我”和“我给他”，只要我给他不少于他给我，保存后就会自动归到「已回礼」。',
+                                '新增记录后会自动分类：他还欠你就进「待回礼」；两边一样进「已回礼」；我给他更多进「已送礼」。',
                                 style: TextStyle(
                                   fontSize: 14,
                                   color: AppColors.greenDark,
@@ -1007,31 +1001,6 @@ class _EditScreenState extends State<EditScreen> {
                       ),
                     ),
 
-                    const FieldLabel('回礼提醒日期', optional: true),
-                    _DateField(
-                      controller: _remindDate,
-                      enabled: !_busy,
-                      hint: '例如 2027-01-10，到日子手机提醒回礼',
-                      onPick: () => _pickDate(_remindDate),
-                    ),
-                    if (_remindDate.text.trim().isNotEmpty)
-                      Align(
-                        alignment: Alignment.centerRight,
-                        child: TextButton(
-                          onPressed: _busy
-                              ? null
-                              : () => setState(() => _remindDate.text = ''),
-                          child: const Text(
-                            '不提醒了',
-                            style: TextStyle(
-                              fontSize: 15,
-                              color: AppColors.inkSub,
-                              fontWeight: FontWeight.w700,
-                            ),
-                          ),
-                        ),
-                      ),
-
                     const FieldLabel('凭证照片', optional: true),
                     AppCard(
                       padding: const EdgeInsets.fromLTRB(14, 13, 14, 13),
@@ -1397,10 +1366,10 @@ class _PreviewLine extends StatelessWidget {
       text = '还欠对方 ${fmtYuan(balance)}（会出现在“待回礼”）';
       color = AppColors.red;
     } else if (balance == 0) {
-      text = '刚好还清（会出现在“已回礼”）';
+      text = '刚好结清（会出现在“已回礼”）';
       color = AppColors.green;
     } else {
-      text = '我方多送 ${fmtYuan(-balance)}（会出现在“已回礼”）';
+      text = '我多送 ${fmtYuan(-balance)}（会出现在“已送礼”）';
       color = AppColors.amber;
     }
     return Row(

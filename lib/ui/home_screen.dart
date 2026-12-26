@@ -6,7 +6,9 @@ import '../data/models.dart';
 import 'done_list_screen.dart';
 import 'due_list_screen.dart';
 import 'edit_screen.dart';
+import 'gift_list_screen.dart';
 import 'import_export_screen.dart';
+import 'reminders_screen.dart';
 import 'people_screen.dart';
 import 'recycle_screen.dart';
 import 'review_screen.dart';
@@ -58,6 +60,10 @@ class _HomeScreenState extends State<HomeScreen> {
         showAppSnack(context, '同步完成');
       }
     } else {
+      if (app.hasConflict) {
+        await showConflictDialog(context, app);
+        return;
+      }
       showAppSnack(context, '同步没成功，请检查网络后再点重试（详细原因在“设置 → 同步诊断”）', error: true);
     }
   }
@@ -72,10 +78,11 @@ class _HomeScreenState extends State<HomeScreen> {
     final app = AppScope.of(context);
     final dueCount = app.dueRecords.length;
     final doneCount = app.doneRecords.length;
+    final giftCount = app.giftRecords.length;
     final dueTotal = app.stats.totalDue;
     final isAdmin = app.role == AppRole.admin;
     final canEdit = app.role == AppRole.admin || app.role == AppRole.member;
-    final dirty = isAdmin && (app.cache?.dirty ?? false);
+    final pendingUpload = app.pendingUploadCount;
 
     return Scaffold(
       key: _scaffoldKey,
@@ -135,12 +142,22 @@ class _HomeScreenState extends State<HomeScreen> {
                     ),
                     const SizedBox(height: 22),
 
-                    if (dirty)
+                    if (app.hasConflict)
+                      _NoticeBanner(
+                        icon: Icons.warning_amber_rounded,
+                        color: AppColors.red,
+                        bg: AppColors.redSoft,
+                        text: '云端账本被别的手机改过了，点这里选择保留本机还是使用云端',
+                        actionLabel: '处理',
+                        onTap: () => showConflictDialog(context, app),
+                      ),
+                    if (pendingUpload > 0)
                       _NoticeBanner(
                         icon: Icons.cloud_upload_outlined,
                         color: AppColors.amber,
                         bg: AppColors.amberSoft,
-                        text: '本机有修改还没同步到仓库，点这里立即重试',
+                        text: '待上传 $pendingUpload 条（已保存本机，没网也能看），点这里上传',
+                        actionLabel: '上传',
                         onTap: _doRefresh,
                       ),
                     if (app.lastSyncError != null)
@@ -166,34 +183,6 @@ class _HomeScreenState extends State<HomeScreen> {
                         ),
                       ),
 
-                    if (app.dueReminders.isNotEmpty)
-                      _NoticeBanner(
-                        icon: Icons.notifications_active_outlined,
-                        color: AppColors.red,
-                        bg: AppColors.redSoft,
-                        text:
-                            '今天该回礼：${app.dueReminders.take(3).map((r) => '${r.name} ${fmtYuan(r.balance)}').join('、')}${app.dueReminders.length > 3 ? ' 等 ${app.dueReminders.length} 条' : ''}，点这里查看',
-                        actionLabel: '去看看',
-                        onTap: () => Navigator.of(context).push(
-                          MaterialPageRoute<void>(
-                            builder: (_) => const DueListScreen(),
-                          ),
-                        ),
-                      )
-                    else if (app.upcomingReminders.isNotEmpty)
-                      _NoticeBanner(
-                        icon: Icons.alarm_rounded,
-                        color: AppColors.amber,
-                        bg: AppColors.amberSoft,
-                        text:
-                            '7 天内要回礼：${app.upcomingReminders.take(3).map((r) => '${r.name}（${r.remindDate.substring(5)}）').join('、')}${app.upcomingReminders.length > 3 ? ' 等 ${app.upcomingReminders.length} 条' : ''}',
-                        actionLabel: '查看',
-                        onTap: () => Navigator.of(context).push(
-                          MaterialPageRoute<void>(
-                            builder: (_) => const DueListScreen(),
-                          ),
-                        ),
-                      ),
                     if (app.availableUpdate != null)
                       _NoticeBanner(
                         icon: Icons.system_update_alt_rounded,
@@ -261,7 +250,7 @@ class _HomeScreenState extends State<HomeScreen> {
                     const SizedBox(height: 18),
                     _HomeBigButton(
                       label: '已回礼',
-                      sub: doneCount == 0 ? '还没有回礼记录' : '已经回了 $doneCount 笔',
+                      sub: doneCount == 0 ? '还没有结清的账' : '全部结清 $doneCount 笔',
                       icon: Icons.check_circle_outline,
                       colors: const <Color>[
                         AppColors.greenLight,
@@ -272,6 +261,26 @@ class _HomeScreenState extends State<HomeScreen> {
                         Navigator.of(context).push(
                           MaterialPageRoute<void>(
                             builder: (_) => const DoneListScreen(),
+                          ),
+                        );
+                      },
+                    ),
+                    const SizedBox(height: 18),
+                    _HomeBigButton(
+                      label: '已送礼',
+                      sub: giftCount == 0
+                          ? '还没有多送或纯送礼'
+                          : '多送 / 纯送礼 $giftCount 笔',
+                      icon: Icons.card_giftcard_rounded,
+                      colors: const <Color>[
+                        Color(0xFFE9A23B),
+                        Color(0xFFB36A12),
+                      ],
+                      shadow: const Color(0x40B36A12),
+                      onTap: () {
+                        Navigator.of(context).push(
+                          MaterialPageRoute<void>(
+                            builder: (_) => const GiftListScreen(),
                           ),
                         );
                       },
@@ -434,6 +443,13 @@ class _HomeScreenState extends State<HomeScreen> {
                     label: '按人查看往来',
                     onTap: () => _closeDrawerAndPush(const PeopleScreen()),
                   ),
+                  _DrawerItem(
+                    icon: Icons.notifications_none_rounded,
+                    label: canEdit ? '提醒（添加/查看）' : '提醒',
+                    badge: app.reminders.length,
+                    badgeMuted: true,
+                    onTap: () => _closeDrawerAndPush(const RemindersScreen()),
+                  ),
                   if (isAdmin)
                     _DrawerItem(
                       icon: Icons.fact_check_outlined,
@@ -444,7 +460,7 @@ class _HomeScreenState extends State<HomeScreen> {
                   if (app.role == AppRole.member)
                     _DrawerItem(
                       icon: Icons.outbox_outlined,
-                      label: '待提交',
+                      label: '待审核（删除/恢复）',
                       badge: app.outbox.length,
                       onTap: () => _closeDrawerAndPush(const ReviewScreen()),
                     ),
@@ -485,8 +501,8 @@ class _HomeScreenState extends State<HomeScreen> {
                 isAdmin
                     ? '管理员可新增/编辑/审核/回收站/导入导出'
                     : app.role == AppRole.member
-                    ? '编辑成员：保存的修改会提交给管理员审核'
-                    : '只读访客：只能查看和同步刷新',
+                    ? '编辑成员：可直接新增/修改；删除或恢复回收站记录需管理员审核'
+                    : '只读访客：只能查看、听语音和同步刷新',
                 style: const TextStyle(
                   fontSize: 13,
                   color: AppColors.inkMuted,
@@ -742,4 +758,95 @@ class _NoticeBanner extends StatelessWidget {
       ),
     );
   }
+}
+
+
+Future<void> showConflictDialog(BuildContext context, AppState app) async {
+  final conf = app.conflict;
+  if (conf == null) return;
+  await showDialog<void>(
+    context: context,
+    barrierDismissible: false,
+    builder: (ctx) {
+      var busy = false;
+      return StatefulBuilder(
+        builder: (ctx, setState) {
+          return AlertDialog(
+            title: const Text('云端有新改动', style: TextStyle(fontWeight: FontWeight.w900)),
+            content: SingleChildScrollView(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: <Widget>[
+                  Text(
+                    '本机有 ${app.pendingUploadCount} 条修改还没上传；另一台手机已经更新了云端账本'
+                    '（云端共 ${conf.remote.list.where((e) => !e.isDeleted).length} 条有效记录）。',
+                    style: const TextStyle(fontSize: 16, height: 1.5),
+                  ),
+                  const SizedBox(height: 10),
+                  const Text(
+                    '请选择怎么处理（不会自动覆盖）：',
+                    style: TextStyle(fontSize: 16, fontWeight: FontWeight.w800),
+                  ),
+                  const SizedBox(height: 10),
+                  FilledButton(
+                    onPressed: busy
+                        ? null
+                        : () async {
+                            setState(() => busy = true);
+                            final err = await app.resolveConflictKeepLocal();
+                            if (!ctx.mounted) return;
+                            Navigator.of(ctx).pop();
+                            if (err != null) {
+                              showAppSnack(context, '上传失败：$err', error: true);
+                            } else {
+                              showAppSnack(context, '已保留本机修改并上传');
+                            }
+                          },
+                    style: FilledButton.styleFrom(
+                      backgroundColor: AppColors.red,
+                      minimumSize: const Size.fromHeight(52),
+                    ),
+                    child: const Text('保留本机修改（用本机覆盖云端）', style: TextStyle(fontSize: 17, fontWeight: FontWeight.w800)),
+                  ),
+                  const SizedBox(height: 10),
+                  OutlinedButton(
+                    onPressed: busy
+                        ? null
+                        : () async {
+                            setState(() => busy = true);
+                            final err = await app.resolveConflictUseRemote();
+                            if (!ctx.mounted) return;
+                            Navigator.of(ctx).pop();
+                            if (err != null) {
+                              showAppSnack(context, '使用云端失败：$err', error: true);
+                            } else {
+                              showAppSnack(context, '已改用云端最新账本');
+                            }
+                          },
+                    style: OutlinedButton.styleFrom(
+                      minimumSize: const Size.fromHeight(52),
+                    ),
+                    child: const Text('使用云端版本（放弃本机待上传修改）', style: TextStyle(fontSize: 17, fontWeight: FontWeight.w800)),
+                  ),
+                  if (busy) ...<Widget>[
+                    const SizedBox(height: 12),
+                    const Center(child: CircularProgressIndicator()),
+                  ],
+                ],
+              ),
+            ),
+            actions: <Widget>[
+              TextButton(
+                onPressed: busy ? null : () {
+                  Navigator.of(ctx).pop();
+                },
+                child: const Text('先不处理'),
+              ),
+            ],
+          );
+        },
+      );
+    },
+  );
 }

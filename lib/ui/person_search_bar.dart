@@ -82,9 +82,15 @@ class _PersonSearchBarState extends State<PersonSearchBar> {
     } catch (e) {
       if (!mounted) return;
       final msg = NativeBridge.friendlyError(e);
-      final noSpeech = msg.contains('没有可用的语音识别') || msg.contains('不支持语音搜索');
+      final noSpeech =
+          msg.contains('没有可用的语音识别') ||
+          msg.contains('不支持语音搜索') ||
+          msg.contains('不能使用中文语音识别') ||
+          msg.contains('没有语音识别权限') ||
+          msg.contains('没有麦克风权限') ||
+          msg.contains('语音识别启动失败');
       if (noSpeech && widget.onListenNames != null) {
-        showAppSnack(context, '这台手机没有语音识别，改成念名字给您听');
+        showAppSnack(context, '这台手机语音识别用不了，改成念名字给您听');
         widget.onListenNames!();
       } else {
         showAppSnack(context, '语音搜索不可用：$msg', error: true);
@@ -105,7 +111,7 @@ class _PersonSearchBarState extends State<PersonSearchBar> {
             children: <Widget>[
               Expanded(
                 child: Container(
-                  height: 58,
+                  height: 46,
                   decoration: BoxDecoration(
                     color: AppColors.card,
                     borderRadius: BorderRadius.circular(18),
@@ -118,28 +124,28 @@ class _PersonSearchBarState extends State<PersonSearchBar> {
                     textInputAction: TextInputAction.search,
                     onSubmitted: (_) => FocusScope.of(context).unfocus(),
                     style: const TextStyle(
-                      fontSize: 21,
+                      fontSize: 17,
                       fontWeight: FontWeight.w700,
                       color: AppColors.ink,
                     ),
                     decoration: InputDecoration(
                       hintText: widget.hintText,
                       hintStyle: const TextStyle(
-                        fontSize: 18,
+                        fontSize: 15,
                         fontWeight: FontWeight.w500,
                         color: AppColors.inkSub,
                       ),
                       border: InputBorder.none,
                       isCollapsed: true,
-                      contentPadding: const EdgeInsets.symmetric(vertical: 17),
+                      contentPadding: const EdgeInsets.symmetric(vertical: 12),
                       prefixIcon: const Icon(
                         Icons.search_rounded,
-                        size: 28,
+                        size: 22,
                         color: AppColors.inkSub,
                       ),
                       prefixIconConstraints: const BoxConstraints(
-                        minWidth: 48,
-                        minHeight: 48,
+                        minWidth: 38,
+                        minHeight: 38,
                       ),
                       suffixIcon: widget.controller.text.isEmpty
                           ? null
@@ -148,7 +154,7 @@ class _PersonSearchBarState extends State<PersonSearchBar> {
                               tooltip: '清空搜索',
                               icon: const Icon(
                                 Icons.cancel_rounded,
-                                size: 28,
+                                size: 22,
                                 color: AppColors.inkSub,
                               ),
                             ),
@@ -165,10 +171,10 @@ class _PersonSearchBarState extends State<PersonSearchBar> {
                   onTap: _listening ? null : _voiceSearch,
                   child: SizedBox(
                     width: 58,
-                    height: 58,
+                    height: 46,
                     child: _listening
                         ? const Padding(
-                            padding: EdgeInsets.all(17),
+                            padding: EdgeInsets.all(13),
                             child: CircularProgressIndicator(
                               strokeWidth: 3,
                               color: Colors.white,
@@ -176,7 +182,7 @@ class _PersonSearchBarState extends State<PersonSearchBar> {
                           )
                         : const Icon(
                             Icons.mic_rounded,
-                            size: 32,
+                            size: 24,
                             color: Colors.white,
                           ),
                   ),
@@ -201,25 +207,29 @@ class _PersonSearchBarState extends State<PersonSearchBar> {
                 ),
               ),
               if (widget.onListenNames != null)
-                TextButton.icon(
-                  onPressed: widget.onListenNames,
-                  icon: const Icon(
-                    Icons.volume_up_rounded,
-                    size: 20,
-                    color: AppColors.green,
-                  ),
-                  label: const Text(
-                    '听名字找人',
-                    style: TextStyle(
-                      fontSize: 16,
-                      fontWeight: FontWeight.w900,
-                      color: AppColors.green,
+                Expanded(
+                  flex: 2,
+                  child: SizedBox(
+                    height: 52,
+                    child: FilledButton.icon(
+                      onPressed: widget.onListenNames,
+                      icon: const Icon(Icons.volume_up_rounded, size: 28),
+                      label: const Text(
+                        '听名字找人',
+                        style: TextStyle(
+                          fontSize: 20,
+                          fontWeight: FontWeight.w900,
+                        ),
+                      ),
+                      style: FilledButton.styleFrom(
+                        backgroundColor: AppColors.green,
+                        foregroundColor: Colors.white,
+                        padding: const EdgeInsets.symmetric(horizontal: 12),
+                        shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(16),
+                        ),
+                      ),
                     ),
-                  ),
-                  style: TextButton.styleFrom(
-                    padding: const EdgeInsets.symmetric(horizontal: 8),
-                    minimumSize: const Size(0, 38),
-                    tapTargetSize: MaterialTapTargetSize.shrinkWrap,
                   ),
                 ),
             ],

@@ -1,10 +1,15 @@
+import 'dart:convert';
+import 'dart:io';
+
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../core/backup_service.dart';
 import '../core/bulk_import.dart';
 import '../core/export_service.dart';
 import '../core/format.dart';
 import '../core/native_bridge.dart';
+import '../core/xlsx_service.dart';
 import '../data/models.dart';
 import 'theme.dart';
 import 'widgets.dart';
@@ -29,6 +34,166 @@ class _ImportExportScreenState extends State<ImportExportScreen> {
     _importCtrl.dispose();
     _bulkCtrl.dispose();
     super.dispose();
+  }
+
+
+  Future<void> _shareBackup() async {
+    final app = AppScope.of(context);
+    final text = app.exportJson();
+    try {
+      await NativeBridge.shareBytes(
+        fileName: '人情簿完整备份_${todayYmd()}.json',
+        bytes: Uint8List.fromList(utf8.encode(text)),
+        mime: 'application/json',
+      );
+    } catch (e) {
+      if (mounted) {
+        showAppSnack(context, '备份分享失败：${NativeBridge.friendlyError(e)}', error: true);
+      }
+    }
+  }
+
+  Future<void> _shareXlsx() async {
+    final app = AppScope.of(context);
+    try {
+      final bytes = buildRecordsXlsx(app.main);
+      await NativeBridge.shareBytes(
+        fileName: '人情簿表格_${todayYmd()}.xlsx',
+        bytes: bytes,
+        mime: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+      );
+    } catch (e) {
+      if (mounted) {
+        showAppSnack(context, '导出 Excel 失败：${NativeBridge.friendlyError(e)}', error: true);
+      }
+    }
+  }
+
+  Future<void> _restoreFromText(String text) async {
+    final app = AppScope.of(context);
+    BackupInfo info;
+    try {
+      info = app.previewBackup(text);
+    } catch (e) {
+      showAppSnack(context, '这个备份文件读不了：$e', error: true);
+      return;
+    }
+    final pwd = TextEditingController();
+    String? err;
+    var busy = false;
+    final ok = await showDialog<bool>(
+      context: context,
+      barrierDismissible: false,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setD) => AlertDialog(
+          title: const Text('恢复备份？', style: TextStyle(fontWeight: FontWeight.w900)),
+          content: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: <Widget>[
+                Text(
+                  '备份时间：${info.exportedAt.isEmpty ? '未知' : info.exportedAt.replaceAll('T', ' ')}\n'
+                  '有效记录：${info.activeCount} 条\n'
+                  '回收站：${info.deletedCount} 条\n'
+                  '提醒：${info.reminderCount} 条',
+                  style: const TextStyle(fontSize: 17, height: 1.6, fontWeight: FontWeight.w700),
+                ),
+                const SizedBox(height: 10),
+                const Text(
+                  '恢复会用备份整个替换本机账本（并同步到云端）；没网就先存本机，首页显示待上传。\n请输入回收站密码确认：',
+                  style: TextStyle(fontSize: 15, height: 1.25, color: AppColors.inkSub),
+                ),
+                const SizedBox(height: 10),
+                TextField(
+                  controller: pwd,
+                  obscureText: true,
+                  keyboardType: TextInputType.number,
+                  decoration: InputDecoration(
+                    hintText: '回收站密码',
+                    errorText: err,
+                    border: const OutlineInputBorder(),
+                  ),
+                ),
+                if (busy) ...<Widget>[
+                  const SizedBox(height: 10),
+                  const Center(child: CircularProgressIndicator()),
+                ],
+              ],
+            ),
+          ),
+          actions: <Widget>[
+            TextButton(
+              onPressed: busy ? null : () => Navigator.of(ctx).pop(false),
+              child: const Text('取消', style: TextStyle(fontSize: 17)),
+            ),
+            FilledButton(
+              onPressed: busy
+                  ? null
+                  : () async {
+                      if (pwd.text.isEmpty) {
+                        setD(() => err = '请输入回收站密码');
+                        return;
+                      }
+                      setD(() {
+                        busy = true;
+                        err = null;
+                      });
+                      final good = await app.verifyPassword('recycle', pwd.text);
+                      if (!ctx.mounted) return;
+                      if (!good) {
+                        setD(() {
+                          busy = false;
+                          err = '回收站密码不正确';
+                        });
+                        return;
+                      }
+                      Navigator.of(ctx).pop(true);
+                    },
+              style: FilledButton.styleFrom(backgroundColor: AppColors.red),
+              child: const Text('确认恢复', style: TextStyle(fontSize: 17, fontWeight: FontWeight.w800)),
+            ),
+          ],
+        ),
+      ),
+    );
+    pwd.dispose();
+    if (ok != true || !mounted) return;
+    setState(() => _busy = true);
+    try {
+      final res = await app.restoreBackup(info);
+      if (!mounted) return;
+      showAppSnack(context, res.message, error: !res.ok);
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  Future<void> _pickBackup() async {
+    try {
+      final path = await NativeBridge.pickFile();
+      if (!mounted) return;
+      if (path == null || path.isEmpty) return;
+      final f = File(path);
+      final text = await f.readAsString();
+      if (!mounted) return;
+      await _restoreFromText(text);
+    } catch (e) {
+      if (mounted) {
+        showAppSnack(context, '读取备份文件失败：${NativeBridge.friendlyError(e)}', error: true);
+      }
+    }
+  }
+
+  Future<void> _restoreAutoBackup() async {
+    final app = AppScope.of(context);
+    final text = await app.autoBackupText();
+    if (!mounted) return;
+    if (text == null || text.trim().isEmpty) {
+      showAppSnack(context, '本机还没有自动备份（修改过一次账本后会自动保留最近一份）', error: true);
+      return;
+    }
+    await _restoreFromText(text);
   }
 
   Future<void> _shareCsv() async {
@@ -214,6 +379,61 @@ class _ImportExportScreenState extends State<ImportExportScreen> {
                   36 + MediaQuery.of(context).viewInsets.bottom,
                 ),
                 children: <Widget>[
+                  AppCard(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: <Widget>[
+                        const Row(
+                          children: <Widget>[
+                            Icon(Icons.backup_outlined, size: 24, color: AppColors.red),
+                            SizedBox(width: 10),
+                            Expanded(
+                              child: Text(
+                                '完整备份与恢复（重要）',
+                                style: TextStyle(fontSize: 21, fontWeight: FontWeight.w900),
+                              ),
+                            ),
+                          ],
+                        ),
+                        const SizedBox(height: 8),
+                        const Text(
+                          '备份包含全部记录、凭证照片和提醒。可发到微信收藏或存手机；就算 Gitee 打不开、手机没网，也能用备份恢复。恢复前会先显示备份时间和条数，并要输入回收站密码。',
+                          style: TextStyle(fontSize: 15, color: AppColors.inkSub, height: 1.5),
+                        ),
+                        const SizedBox(height: 12),
+                        GradientButton(
+                          label: '分享完整备份（发微信 / 存手机）',
+                          icon: Icons.shield_outlined,
+                          height: 52,
+                          fontSize: 18,
+                          colors: const <Color>[AppColors.greenLight, AppColors.greenDark],
+                          onPressed: _busy ? null : _shareBackup,
+                        ),
+                        const SizedBox(height: 10),
+                        OutlinedButton.icon(
+                          onPressed: _busy ? null : _pickBackup,
+                          icon: const Icon(Icons.folder_open_rounded),
+                          label: const Text('选择备份文件恢复', style: TextStyle(fontSize: 17, fontWeight: FontWeight.w800)),
+                          style: OutlinedButton.styleFrom(minimumSize: const Size.fromHeight(50)),
+                        ),
+                        const SizedBox(height: 10),
+                        OutlinedButton.icon(
+                          onPressed: _busy ? null : _restoreAutoBackup,
+                          icon: const Icon(Icons.history_rounded),
+                          label: const Text('恢复本机最近自动备份', style: TextStyle(fontSize: 17, fontWeight: FontWeight.w800)),
+                          style: OutlinedButton.styleFrom(minimumSize: const Size.fromHeight(50)),
+                        ),
+                        const SizedBox(height: 10),
+                        OutlinedButton.icon(
+                          onPressed: _busy ? null : _shareXlsx,
+                          icon: const Icon(Icons.grid_on_rounded),
+                          label: const Text('导出 Excel（待回礼/已回礼/已送礼/全部）', style: TextStyle(fontSize: 17, fontWeight: FontWeight.w800)),
+                          style: OutlinedButton.styleFrom(minimumSize: const Size.fromHeight(50)),
+                        ),
+                      ],
+                    ),
+                  ),
+                  const SizedBox(height: 12),
                   AppCard(
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.stretch,

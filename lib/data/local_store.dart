@@ -4,6 +4,7 @@ import 'dart:io';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:path_provider/path_provider.dart';
 
+import '../core/format.dart';
 import 'models.dart';
 
 /// 本机文件存储：配置、正式库缓存、待提交队列。
@@ -81,6 +82,27 @@ class LocalStore {
   Future<void> saveCache(MainCache cache) =>
       _writeJson('main_cache.json', cache.toJson());
 
+  // ---------- 本机自动备份（管理员保存后顺手保留最近一份） ----------
+  Future<void> saveAutoBackup(MainData data) => _writeJson(
+    'auto_backup.json',
+    <String, dynamic>{
+      'app': 'renqing-backup',
+      'version': 2,
+      'exportedAt': nowIsoStr(),
+      'data': data.toJson(),
+    },
+  );
+
+  Future<String?> loadAutoBackupText() async {
+    final f = File('${dir.path}${Platform.pathSeparator}auto_backup.json');
+    try {
+      if (!await f.exists()) return null;
+      return await f.readAsString();
+    } catch (_) {
+      return null;
+    }
+  }
+
   // ---------- 待提交队列（成员离线时） ----------
   Future<List<OutboxItem>> loadOutbox() async {
     final j = await _readJson('outbox.json');
@@ -134,6 +156,7 @@ class LocalStore {
       'main_cache.json',
       'outbox.json',
       'secure_fallback.json',
+      'auto_backup.json',
     ]) {
       final f = File('${dir.path}${Platform.pathSeparator}$name');
       if (await f.exists()) await f.delete();

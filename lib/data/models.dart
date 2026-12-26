@@ -100,16 +100,22 @@ class RecordModel {
   /// 待回礼：我方还欠对方。
   bool get isDue => !isDeleted && balance > 0;
 
-  /// 已回礼：已还清或我方多送。
-  bool get isDone =>
-      !isDeleted && balance <= 0 && (moneyIn > 0 || moneyBack > 0);
+  /// 已回礼：双方结清（差额为 0）。
+  bool get isReturned =>
+      !isDeleted && balance == 0 && (moneyIn > 0 || moneyBack > 0);
+
+  /// 兼容旧代码：isDone 现在只表示已回礼（结清）。
+  bool get isDone => isReturned;
+
+  /// 已送礼：我给他多于他给我（包括他给 0 的纯送礼）。
+  bool get isGiftGiven => !isDeleted && balance < 0;
 
   String get statusLabel {
     if (balance > 0) {
-      return moneyBack > 0 ? '部分回礼' : '待还礼';
+      return moneyBack > 0 ? '部分回礼' : '待回礼';
     }
-    if (balance == 0) return '已还礼';
-    return '我方多送';
+    if (balance == 0) return '已回礼';
+    return '已送礼';
   }
 
   /// 已回礼列表显示的“回礼时间”。
@@ -207,24 +213,64 @@ class RecordModel {
   }
 }
 
+/// 独立提醒：只记“什么事 + 日期”，到当天早上提醒。
+class ReminderItem {
+  String id;
+  String title;
+  String date; // yyyy-MM-dd
+  String createTime;
+  String updateTime;
+
+  ReminderItem({
+    required this.id,
+    required this.title,
+    required this.date,
+    required this.createTime,
+    required this.updateTime,
+  });
+
+  Map<String, dynamic> toJson() => <String, dynamic>{
+    'id': id,
+    'title': title,
+    'date': date,
+    'createTime': createTime,
+    'updateTime': updateTime,
+  };
+
+  factory ReminderItem.fromJson(Map<String, dynamic> j) => ReminderItem(
+    id: (j['id'] ?? '').toString(),
+    title: (j['title'] ?? '').toString(),
+    date: (j['date'] ?? '').toString(),
+    createTime: (j['createTime'] ?? '').toString(),
+    updateTime: (j['updateTime'] ?? '').toString(),
+  );
+}
+
 class MainData {
   int version;
   String updatedAt;
   List<RecordModel> list;
+  List<ReminderItem> reminders;
 
   MainData({
     required this.version,
     required this.updatedAt,
     required this.list,
-  });
+    List<ReminderItem>? reminders,
+  }) : reminders = reminders ?? <ReminderItem>[];
 
-  factory MainData.empty() =>
-      MainData(version: 1, updatedAt: nowIso(), list: <RecordModel>[]);
+  factory MainData.empty() => MainData(
+    version: 1,
+    updatedAt: nowIso(),
+    list: <RecordModel>[],
+    reminders: <ReminderItem>[],
+  );
 
   Map<String, dynamic> toJson() => <String, dynamic>{
     'version': version,
     'updatedAt': updatedAt,
     'list': list.map((e) => e.toJson()).toList(),
+    'reminders': reminders.map((e) => e.toJson()).toList(),
   };
 
   factory MainData.fromJson(Map<String, dynamic> j) {
@@ -236,12 +282,21 @@ class MainData {
           records.add(RecordModel.fromJson(item.cast<String, dynamic>()));
       }
     }
+    final rawReminders = j['reminders'];
+    final reminders = <ReminderItem>[];
+    if (rawReminders is List) {
+      for (final item in rawReminders) {
+        if (item is Map)
+          reminders.add(ReminderItem.fromJson(item.cast<String, dynamic>()));
+      }
+    }
     return MainData(
       version: (j['version'] is num)
           ? (j['version'] as num).toInt()
           : int.tryParse('${j['version']}') ?? 0,
       updatedAt: (j['updatedAt'] ?? '').toString(),
       list: records,
+      reminders: reminders,
     );
   }
 }
@@ -308,9 +363,11 @@ class AppConfig {
   String viewHash;
   String? editHash;
   String? recycleHash;
-  bool listPaging; // 待回礼/已回礼名单是否分页显示
+  bool listPaging; // 待回礼/已回礼/已送礼名单是否分页显示
   int pageSize; // 每页显示条数
-  String updateUrl; // 自定义更新源（latest.json 地址，空则用 GitHub Release）
+  String updateUrl; // 自定义更新源（latest.json 地址，空则用默认源）
+  double speechRate; // 朗读语速 0.6~1.4（默认 1.0）
+  double speechPitch; // 朗读音高 0.8~1.2（默认 1.0）
 
   AppConfig({
     required this.role,
@@ -324,6 +381,8 @@ class AppConfig {
     this.listPaging = true,
     this.pageSize = 20,
     this.updateUrl = '',
+    this.speechRate = 1.0,
+    this.speechPitch = 1.0,
   });
 
   String get repoFull => '$owner/$repo';
@@ -340,6 +399,8 @@ class AppConfig {
     'listPaging': listPaging,
     'pageSize': pageSize,
     'updateUrl': updateUrl,
+    'speechRate': speechRate,
+    'speechPitch': speechPitch,
   };
 
   factory AppConfig.fromJson(Map<String, dynamic> j) => AppConfig(
@@ -354,6 +415,8 @@ class AppConfig {
     listPaging: j['listPaging'] != false,
     pageSize: (j['pageSize'] as num?)?.toInt() ?? 20,
     updateUrl: (j['updateUrl'] ?? '').toString(),
+    speechRate: ((j['speechRate'] as num?)?.toDouble() ?? 1.0).clamp(0.6, 1.4),
+    speechPitch: ((j['speechPitch'] as num?)?.toDouble() ?? 1.0).clamp(0.8, 1.2),
   );
 }
 
@@ -363,12 +426,14 @@ class MainCache {
   String sha; // 远端 main.json 的 sha，空串表示远端还没有该文件
   String fetchedAt;
   bool dirty; // 管理员离线改了本机、还没推送成功
+  int dirtyCount; // 本机尚未上传的修改次数（用于首页“待上传 X 条”）
 
   MainCache({
     required this.data,
     required this.sha,
     required this.fetchedAt,
     this.dirty = false,
+    this.dirtyCount = 0,
   });
 
   Map<String, dynamic> toJson() => <String, dynamic>{
@@ -376,17 +441,21 @@ class MainCache {
     'sha': sha,
     'fetchedAt': fetchedAt,
     'dirty': dirty,
+    'dirtyCount': dirtyCount,
   };
 
   factory MainCache.fromJson(Map<String, dynamic> j) {
     final d = j['data'];
+    final dirty = j['dirty'] == true;
+    final cnt = (j['dirtyCount'] as num?)?.toInt() ?? 0;
     return MainCache(
       data: d is Map
           ? MainData.fromJson(d.cast<String, dynamic>())
           : MainData.empty(),
       sha: (j['sha'] ?? '').toString(),
       fetchedAt: (j['fetchedAt'] ?? '').toString(),
-      dirty: j['dirty'] == true,
+      dirty: dirty,
+      dirtyCount: dirty ? (cnt > 0 ? cnt : 1) : 0,
     );
   }
 }

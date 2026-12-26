@@ -40,7 +40,9 @@ class SyncService {
     return MainCache(data: data, sha: f.sha, fetchedAt: nowIsoStr());
   }
 
-  Future<String> pushMain(MainData data, {String? sha}) async {
+  /// [expectedSha] 传 null 表示不检查冲突（仅兼容旧测试/初始化）；
+  /// 传空串表示预期远端无文件；传非空 sha 表示必须与远端一致，否则冲突。
+  Future<String> pushMain(MainData data, {String? expectedSha}) async {
     final env = await CryptoService.encryptEnvelope(
       data.toJson(),
       keyBytes,
@@ -51,7 +53,7 @@ class SyncService {
       contentText: env,
       message: 'main: version ${data.version} (${data.updatedAt})',
       branch: mainBranch,
-      sha: sha,
+      expectedSha: expectedSha,
     );
   }
 

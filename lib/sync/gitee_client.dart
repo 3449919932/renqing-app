@@ -14,6 +14,10 @@ class GiteeApiException implements Exception {
   String toString() => message;
 }
 
+class GiteeConflictException extends GiteeApiException {
+  GiteeConflictException(String message) : super(message, statusCode: 409);
+}
+
 class GiteeFile {
   final String name;
   final String path;
@@ -227,12 +231,17 @@ class GiteeClient {
   /// 写入文件（自动新建或更新），返回新文件 sha。
   /// 关键：每次写入前都先向 Gitee 读取最新 sha，不再信任本地缓存的旧 sha；
   /// 遇到 Blob SHA / 冲突错误时重新取一次 sha 再重试一次。
+  /// [expectedSha] 不为 null 时启用冲突保护：
+  /// 传入空串表示“预期远端还没有这个文件”；非空表示“预期远端 sha 必须一致”。
+  /// 远端不一致时抛 [GiteeConflictException]，不会覆盖别人的修改。
+  /// 传 null（如提交新待审文件）保持原有的自动对齐最新 sha 行为。
   Future<String> putFile({
     required String pathInRepo,
     required String contentText,
     required String message,
     required String branch,
     String? sha,
+    String? expectedSha,
     String? committerName,
     String? committerEmail,
   }) async {
@@ -245,6 +254,53 @@ class GiteeClient {
       'message': message,
       'branch': branch,
     };
+
+    if (expectedSha != null) {
+      GiteeFile? existing;
+      try {
+        existing = await getFile(pathInRepo, ref: branch);
+      } catch (_) {
+        existing = null;
+      }
+      final currentSha = existing?.sha ?? '';
+      if (currentSha != expectedSha) {
+        throw GiteeConflictException(
+          '云端账本已被其他设备更新，需要先处理冲突，不能直接覆盖',
+        );
+      }
+      http.Response resp;
+      if (currentSha.isNotEmpty) {
+        final body = Map<String, dynamic>.from(baseBody)..['sha'] = currentSha;
+        resp = await _send(
+          () => _http.put(uri, headers: headers, body: jsonEncode(body)),
+        );
+      } else {
+        resp = await _send(
+          () => _http.post(uri, headers: headers, body: jsonEncode(baseBody)),
+        );
+        if (resp.statusCode == 400 && branch.isNotEmpty) {
+          final retryBody = Map<String, dynamic>.from(baseBody)
+            ..remove('branch');
+          resp = await _send(
+            () =>
+                _http.post(uri, headers: headers, body: jsonEncode(retryBody)),
+          );
+        }
+      }
+      if (resp.statusCode == 200 || resp.statusCode == 201) {
+        return _extractSha(resp, pathInRepo, branch);
+      }
+      if (resp.statusCode == 409 || resp.statusCode == 422) {
+        throw GiteeConflictException(
+          '云端账本已被其他设备更新，需要先处理冲突，不能直接覆盖',
+        );
+      }
+      _fail(
+        resp.statusCode,
+        utf8.decode(resp.bodyBytes, allowMalformed: true),
+        hint: '写入 $pathInRepo（分支 $branch）失败',
+      );
+    }
 
     Future<http.Response> sendWithLatestSha({int attempt = 0}) async {
       GiteeFile? existing;
@@ -290,6 +346,14 @@ class GiteeClient {
         hint: '写入 $pathInRepo（分支 $branch）失败',
       );
     }
+    return _extractSha(resp, pathInRepo, branch);
+  }
+
+  Future<String> _extractSha(
+    http.Response resp,
+    String pathInRepo,
+    String branch,
+  ) async {
     try {
       final obj = jsonDecode(utf8.decode(resp.bodyBytes));
       if (obj is Map) {

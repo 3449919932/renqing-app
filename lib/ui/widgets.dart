@@ -277,12 +277,20 @@ class StatusChip extends StatelessWidget {
           color: AppColors.amber,
           bg: AppColors.amberSoft,
         );
+      case '已回礼':
+        return StatusChip(
+          key: key,
+          label: status,
+          color: AppColors.green,
+          bg: AppColors.greenSoft,
+        );
+      case '已送礼':
       case '我方多送':
         return StatusChip(
           key: key,
           label: status,
-          color: const Color(0xFF2A5C8A),
-          bg: const Color(0xFFE6F0FA),
+          color: AppColors.amber,
+          bg: AppColors.amberSoft,
         );
       default:
         return StatusChip(

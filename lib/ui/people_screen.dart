@@ -379,7 +379,7 @@ class _PersonRecordCard extends StatelessWidget {
                   style: TextStyle(
                     fontSize: 13,
                     fontWeight: FontWeight.w800,
-                    color: due ? AppColors.red : AppColors.green,
+                    color: due ? AppColors.red : (r.balance < 0 ? AppColors.amber : AppColors.green),
                   ),
                 ),
               ),
@@ -394,18 +394,6 @@ class _PersonRecordCard extends StatelessWidget {
               color: AppColors.inkSub,
             ),
           ),
-          if (r.remindDate.isNotEmpty)
-            Padding(
-              padding: const EdgeInsets.only(top: 4),
-              child: Text(
-                '回礼提醒：${r.remindDate}',
-                style: const TextStyle(
-                  fontSize: 14,
-                  fontWeight: FontWeight.w800,
-                  color: AppColors.amber,
-                ),
-              ),
-            ),
           if (r.remark.isNotEmpty)
             Padding(
               padding: const EdgeInsets.only(top: 4),

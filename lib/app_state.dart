@@ -1,8 +1,10 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:io';
 
 import 'package:flutter/foundation.dart';
 
+import 'core/backup_service.dart';
 import 'core/crypto.dart';
 import 'core/native_bridge.dart';
 import 'core/update_service.dart';
@@ -24,6 +26,19 @@ class SaveResult {
     required this.ok,
     required this.synced,
     required this.message,
+  });
+}
+
+/// 管理员本机离线修改与云端新版本冲突（等待用户选择保留哪边）。
+class SyncConflict {
+  final MainData remote;
+  final String remoteSha;
+  final String remoteFetchedAt;
+
+  const SyncConflict({
+    required this.remote,
+    required this.remoteSha,
+    required this.remoteFetchedAt,
   });
 }
 
@@ -62,6 +77,9 @@ class AppState extends ChangeNotifier {
   bool busy = false;
   String? lastSyncError;
   String? lastSyncAt;
+  SyncConflict? conflict;
+
+  bool get hasConflict => conflict != null;
 
   // ---------- 应用内更新状态 ----------
   UpdateInfo? availableUpdate;
@@ -94,6 +112,27 @@ class AppState extends ChangeNotifier {
       notifyListeners();
       return;
     }
+    NativeBridge.setSpeechStyle(
+      rate: config!.speechRate,
+      pitch: config!.speechPitch,
+    );
+    // 旧版记录里设过的回礼提醒日期：自动转成新的独立提醒，避免升级后丢失。
+    final c = cache;
+    if (c != null) {
+      final (migrated, changed) = migrateLegacyReminders(c.data);
+      if (changed) {
+        final editable = config!.role == AppRole.admin || config!.role == AppRole.member;
+        final base = c.dirty ? (c.dirtyCount > 0 ? c.dirtyCount : 1) : 0;
+        cache = MainCache(
+          data: migrated,
+          sha: c.sha,
+          fetchedAt: c.fetchedAt,
+          dirty: c.dirty || editable,
+          dirtyCount: editable ? base + 1 : base,
+        );
+        await store.saveCache(cache!);
+      }
+    }
     // 查看密码已取消：配置完整就直接进入首页（本机安全交给手机锁屏）
     phase = AppPhase.ready;
     notifyListeners();
@@ -115,8 +154,9 @@ class AppState extends ChangeNotifier {
     return list;
   }
 
+  /// 已回礼：双方结清（差额为 0）。
   List<RecordModel> get doneRecords {
-    final list = main.list.where((r) => r.isDone).toList();
+    final list = main.list.where((r) => r.isReturned).toList();
     list.sort((a, b) {
       final c = b.displayBackDate.compareTo(a.displayBackDate);
       if (c != 0) return c;
@@ -124,6 +164,33 @@ class AppState extends ChangeNotifier {
     });
     return list;
   }
+
+  /// 已送礼：我给他多于他给我（包括纯送礼）。
+  List<RecordModel> get giftRecords {
+    final list = main.list.where((r) => r.isGiftGiven).toList();
+    list.sort((a, b) {
+      final c = b.displayBackDate.compareTo(a.displayBackDate);
+      if (c != 0) return c;
+      return b.updateTime.compareTo(a.updateTime);
+    });
+    return list;
+  }
+
+  /// 独立提醒列表（日期从近到远）。
+  List<ReminderItem> get reminders => sortReminders(main.reminders);
+
+  /// 首页“待上传 X 条”：管理员离线改动按修改次数，编辑成员按待提交申请数。
+  int get pendingUploadCount {
+    if (role != AppRole.admin && role != AppRole.member) return 0;
+    final c = cache;
+    final dirtyMain = (c != null && c.dirty)
+        ? (c.dirtyCount > 0 ? c.dirtyCount : 1)
+        : 0;
+    if (role == AppRole.member) return dirtyMain + outbox.length;
+    return dirtyMain;
+  }
+
+  bool get hasPendingUpload => pendingUploadCount > 0;
 
   List<RecordModel> get deletedRecords {
     final list = main.list.where((r) => r.isDeleted).toList();
@@ -188,83 +255,38 @@ class AppState extends ChangeNotifier {
     return null;
   }
 
-  /// 有提醒日期且已到期（今天或更早）的待回礼记录。
-  List<RecordModel> get dueReminders {
-    final today = todayYmd();
-    final list = dueRecords
-        .where(
-          (r) =>
-              r.remindDate.isNotEmpty &&
-              isValidYmd(r.remindDate) &&
-              r.remindDate.compareTo(today) <= 0,
-        )
-        .toList();
-    list.sort((a, b) => a.remindDate.compareTo(b.remindDate));
-    return list;
-  }
-
-  /// 未来 7 天内要提醒的待回礼。
-  List<RecordModel> get upcomingReminders {
-    final now = DateTime.now();
-    final today = todayYmd();
-    final end = DateTime(
-      now.year,
-      now.month,
-      now.day,
-    ).add(const Duration(days: 7));
-    final endYmd =
-        '${end.year}-${end.month.toString().padLeft(2, '0')}-${end.day.toString().padLeft(2, '0')}';
-    final list = dueRecords
-        .where(
-          (r) =>
-              r.remindDate.isNotEmpty &&
-              isValidYmd(r.remindDate) &&
-              r.remindDate.compareTo(today) > 0 &&
-              r.remindDate.compareTo(endYmd) <= 0,
-        )
-        .toList();
-    list.sort((a, b) => a.remindDate.compareTo(b.remindDate));
-    return list;
-  }
-
-  DateTime _reminderTime(String ymd) {
-    final p = ymd.split('-').map(int.parse).toList();
-    final at = DateTime(p[0], p[1], p[2], 9, 0);
-    final now = DateTime.now();
-    if (at.isBefore(now)) return now.add(const Duration(seconds: 3));
-    return at;
-  }
-
-  /// 把提醒写入系统日程通知（不支持的平台静默忽略）。
-  Future<void> _applyNativeReminder(RecordModel r) async {
-    if (r.id.isEmpty) return;
-    if (!r.isDue || r.remindDate.isEmpty || !isValidYmd(r.remindDate)) {
+  /// 把一条独立提醒写入系统本地通知（当天 9:00；已过时间则跳过）。
+  Future<void> _applyReminder(ReminderItem r) async {
+    if (r.id.isEmpty || r.title.trim().isEmpty || !isValidYmd(r.date)) {
       await NativeBridge.cancelReminder(r.id);
       return;
     }
-    final who = r.name.trim().isEmpty ? '亲友' : r.name.trim();
-    final event = r.event.trim().isEmpty ? '' : '（${r.event.trim()}）';
-    final body = '$who$event 还欠回礼 ${fmtYuan(r.balance)}，记得回礼';
+    final p = r.date.split('-').map(int.parse).toList();
+    final at = DateTime(p[0], p[1], p[2], 9, 0);
+    final now = DateTime.now();
+    if (!at.isAfter(now)) {
+      // 已过期的提醒不再重复弹；当天已过 9 点也不反复提醒。
+      await NativeBridge.cancelReminder(r.id);
+      return;
+    }
     await NativeBridge.scheduleReminder(
       id: r.id,
-      title: '人情簿回礼提醒',
-      body: body,
-      at: _reminderTime(r.remindDate),
+      title: '人情簿提醒',
+      body: r.title.trim(),
+      at: at,
     );
   }
 
-  /// 把正式库里所有有提醒日期的记录重新同步到本机通知（启动/刷新后调用）。
+  /// 把所有独立提醒重新同步到本机通知（启动/刷新后调用）。
+  /// 只读设备也会同步排程，但只负责接收提醒，不能编辑。
   Future<void> syncAllReminders() async {
-    if (role != AppRole.admin) return;
-    for (final r in main.list) {
-      if (r.remindDate.isNotEmpty) {
-        await _applyNativeReminder(r);
-      }
+    // 清掉旧版绑定在记录上的回礼提醒通知
+    for (final rec in main.list) {
+      await NativeBridge.cancelReminder(rec.id);
     }
-  }
-
-  Future<void> saveRecordHistoryLocal(RecordModel r) async {
-    await _applyNativeReminder(r);
+    for (final r in main.reminders) {
+      await _applyReminder(r);
+    }
   }
 
   /// 保存自定义更新源地址（空串表示恢复默认 GitHub Release）。
@@ -273,6 +295,17 @@ class AppState extends ChangeNotifier {
     if (cfg == null) return;
     cfg.updateUrl = url.trim();
     await store.saveConfig(cfg);
+    notifyListeners();
+  }
+
+  /// 设置朗读语速（0.6~1.4）与音高（0.8~1.2），只保存在本机。
+  Future<void> setSpeechStyle({double? rate, double? pitch}) async {
+    final cfg = config;
+    if (cfg == null) return;
+    if (rate != null) cfg.speechRate = rate.clamp(0.6, 1.4);
+    if (pitch != null) cfg.speechPitch = pitch.clamp(0.8, 1.2);
+    await store.saveConfig(cfg);
+    NativeBridge.setSpeechStyle(rate: cfg.speechRate, pitch: cfg.speechPitch);
     notifyListeners();
   }
 
@@ -525,12 +558,29 @@ class AppState extends ChangeNotifier {
     return fut;
   }
 
+  Future<bool> _quickOnline() async {
+    try {
+      final socket = await Socket.connect(
+        GiteeClient.host,
+        443,
+        timeout: const Duration(seconds: 2),
+      );
+      socket.destroy();
+      return true;
+    } catch (_) {
+      return false;
+    }
+  }
+
   Future<bool> _doRefresh({bool silent = false}) async {
     if (config == null || phase != AppPhase.ready) return false;
     syncing = true;
     if (!silent) lastSyncError = null;
     notifyListeners();
     try {
+      if (!await _quickOnline()) {
+        throw GiteeApiException('当前没有网络，本机数据可正常使用；联网后再点“待上传/同步”');
+      }
       final sync = await _makeSync();
       if (sync == null) throw GiteeApiException('本机缺少令牌或同步密钥，请重新配置');
       if (config!.role == AppRole.admin) {
@@ -540,6 +590,7 @@ class AppState extends ChangeNotifier {
       }
       lastSyncAt = nowIsoStr();
       lastSyncError = null;
+      conflict = null;
       return true;
     } catch (e) {
       lastSyncError = _errText(e);
@@ -550,18 +601,40 @@ class AppState extends ChangeNotifier {
     }
   }
 
+  Future<SyncConflict?> _captureConflict(SyncService sync) async {
+    try {
+      final remote = await sync.pullMain();
+      if (remote == null) return null;
+      return SyncConflict(
+        remote: remote.data,
+        remoteSha: remote.sha,
+        remoteFetchedAt: remote.fetchedAt,
+      );
+    } catch (_) {
+      return null;
+    }
+  }
+
   Future<void> _refreshAdmin(SyncService sync) async {
     var c = cache;
-    // 先补推管理员离线改动
+    // 先补推管理员离线改动；必须有冲突保护，不能覆盖其他设备的新改动。
     if (c != null && c.dirty) {
-      final newSha = await sync.pushMain(
-        c.data,
-        sha: c.sha.isEmpty ? null : c.sha,
-      );
-      c.sha = newSha;
-      c.fetchedAt = nowIsoStr();
-      c.dirty = false;
-      await store.saveCache(c);
+      try {
+        final newSha = await sync.pushMain(c.data, expectedSha: c.sha);
+        c.sha = newSha;
+        c.fetchedAt = nowIsoStr();
+        c.dirty = false;
+        c.dirtyCount = 0;
+        await store.saveCache(c);
+        await store.saveAutoBackup(c.data);
+      } on GiteeConflictException {
+        conflict = await _captureConflict(sync);
+        throw GiteeConflictException(
+          conflict == null
+              ? '云端账本已被其他设备更新，请稍后再试'
+              : '云端账本已被其他设备更新：本机有 ${c.dirtyCount > 0 ? c.dirtyCount : 1} 条修改待上传，点首页“待上传”选择保留本机还是使用云端',
+        );
+      }
     }
     final remote = await sync.pullMain();
     if (remote != null) {
@@ -575,19 +648,19 @@ class AppState extends ChangeNotifier {
           sha: '',
           fetchedAt: '',
           dirty: true,
+          dirtyCount: 1,
         );
         await store.saveCache(cache!);
       }
       final local = cache!;
       local.dirty = true;
-      final newSha = await sync.pushMain(
-        local.data,
-        sha: local.sha.isEmpty ? null : local.sha,
-      );
+      final newSha = await sync.pushMain(local.data, expectedSha: local.sha);
       local.sha = newSha;
       local.fetchedAt = nowIsoStr();
       local.dirty = false;
+      local.dirtyCount = 0;
       await store.saveCache(local);
+      await store.saveAutoBackup(local.data);
     }
     // 确保 pending 分支存在（失败不阻塞主流程，成员提交时会提示）
     try {
@@ -598,7 +671,79 @@ class AppState extends ChangeNotifier {
     skippedPending = res.skipped;
   }
 
+  /// 冲突时：保留本机修改并覆盖云端（明确由用户选择）。
+  Future<String?> resolveConflictKeepLocal() async {
+    final conf = conflict;
+    final c = cache;
+    if (conf == null || c == null) return '没有需要处理的冲突';
+    try {
+      final sync = await _makeSync();
+      if (sync == null) return '尚未配置同步';
+      final newSha = await sync.pushMain(c.data, expectedSha: conf.remoteSha);
+      c.sha = newSha;
+      c.fetchedAt = nowIsoStr();
+      c.dirty = false;
+      c.dirtyCount = 0;
+      await store.saveCache(c);
+      await store.saveAutoBackup(c.data);
+      conflict = null;
+      lastSyncAt = c.fetchedAt;
+      lastSyncError = null;
+      notifyListeners();
+      return null;
+    } catch (e) {
+      return _errText(e);
+    }
+  }
+
+  /// 冲突时：放弃本机待上传修改，改用云端最新账本。
+  Future<String?> resolveConflictUseRemote() async {
+    final conf = conflict;
+    if (conf == null) return '没有需要处理的冲突';
+    final nc = MainCache(
+      data: conf.remote,
+      sha: conf.remoteSha,
+      fetchedAt: conf.remoteFetchedAt.isEmpty ? nowIsoStr() : conf.remoteFetchedAt,
+      dirty: false,
+      dirtyCount: 0,
+    );
+    cache = nc;
+    await store.saveCache(nc);
+    await store.saveAutoBackup(conf.remote);
+    conflict = null;
+    lastSyncError = null;
+    lastSyncAt = nc.fetchedAt;
+    notifyListeners();
+    await syncAllReminders();
+    return null;
+  }
+
+  void dismissConflict() {
+    conflict = null;
+    notifyListeners();
+  }
+
   Future<void> _refreshReader(SyncService sync) async {
+    // 编辑成员和普通读者共用此路径：编辑成员的离线直接修改要先补推 main（带冲突保护）。
+    final c = cache;
+    if (config!.role == AppRole.member && c != null && c.dirty) {
+      try {
+        final newSha = await sync.pushMain(c.data, expectedSha: c.sha);
+        c.sha = newSha;
+        c.fetchedAt = nowIsoStr();
+        c.dirty = false;
+        c.dirtyCount = 0;
+        await store.saveCache(c);
+        await store.saveAutoBackup(c.data);
+      } on GiteeConflictException {
+        conflict = await _captureConflict(sync);
+        throw GiteeConflictException(
+          conflict == null
+              ? '云端账本已被其他设备更新，请稍后再试'
+              : '云端账本已被其他设备更新：本机有待上传修改，请在首页选择保留本机还是使用云端',
+        );
+      }
+    }
     final remote = await sync.pullMain();
     if (remote == null) {
       throw const FormatException(
@@ -610,6 +755,7 @@ class AppState extends ChangeNotifier {
     if (config!.role == AppRole.member) {
       await _flushOutbox(sync);
     }
+    await syncAllReminders();
   }
 
   Future<void> _flushOutbox(SyncService sync) async {
@@ -631,16 +777,28 @@ class AppState extends ChangeNotifier {
   // ---------- 写入（管理员直推 / 成员提待审 / 只读拒绝） ----------
   Future<SaveResult> _adminCommit(MainData newData) async {
     final oldSha = cache?.sha ?? '';
+    final oldCount = cache?.dirty == true
+        ? (cache!.dirtyCount > 0 ? cache!.dirtyCount : 1)
+        : 0;
     final c = MainCache(
       data: newData,
       sha: oldSha,
       fetchedAt: cache?.fetchedAt ?? '',
       dirty: true,
+      dirtyCount: oldCount + 1,
     );
     cache = c;
     await store.saveCache(c);
+    await store.saveAutoBackup(newData);
     notifyListeners();
 
+    if (!await _quickOnline()) {
+      return SaveResult(
+        ok: true,
+        synced: false,
+        message: '已保存到本机，首页显示待上传 ${c.dirtyCount} 条；有网后点“待上传”上传',
+      );
+    }
     SyncService? sync;
     try {
       sync = await _makeSync();
@@ -648,32 +806,40 @@ class AppState extends ChangeNotifier {
       sync = null;
     }
     if (sync == null) {
-      return const SaveResult(
+      return SaveResult(
         ok: true,
         synced: false,
-        message: '已保存到本机，但尚未配置同步。配置好网络后点“同步刷新”重试',
+        message: '已保存到本机，首页显示待上传 ${c.dirtyCount} 条；配置好同步后再上传',
       );
     }
     try {
-      final newSha = await sync.pushMain(
-        newData,
-        sha: oldSha.isEmpty ? null : oldSha,
-      );
+      final newSha = await sync.pushMain(newData, expectedSha: oldSha);
       c.sha = newSha;
       c.fetchedAt = nowIsoStr();
       c.dirty = false;
+      c.dirtyCount = 0;
       await store.saveCache(c);
       lastSyncAt = c.fetchedAt;
       lastSyncError = null;
+      conflict = null;
       notifyListeners();
       return const SaveResult(ok: true, synced: true, message: '已保存并同步');
+    } on GiteeConflictException catch (e) {
+      conflict = await _captureConflict(sync);
+      lastSyncError = _errText(e);
+      notifyListeners();
+      return SaveResult(
+        ok: true,
+        synced: false,
+        message: '已保存到本机（首页显示待上传 ${c.dirtyCount} 条）。云端账本已被其他设备更新，请点“待上传”选择保留本机还是使用云端',
+      );
     } catch (e) {
       lastSyncError = _errText(e);
       notifyListeners();
       return SaveResult(
         ok: true,
         synced: false,
-        message: '已保存到本机，但同步失败：$lastSyncError。联网后点“同步刷新”重试',
+        message: '已保存到本机，首页显示待上传 ${c.dirtyCount} 条；同步失败：$lastSyncError',
       );
     }
   }
@@ -699,6 +865,18 @@ class AppState extends ChangeNotifier {
     );
     final fileName = _pendingFileName();
 
+    if (!await _quickOnline()) {
+      outbox.add(
+        OutboxItem(apply: apply, fileName: fileName, lastError: '当前没有网络'),
+      );
+      await store.saveOutbox(outbox);
+      notifyListeners();
+      return SaveResult(
+        ok: true,
+        synced: false,
+        message: '已存入本机，首页显示待上传 ${outbox.length} 条；有网后点“待上传”上传给管理员审核',
+      );
+    }
     SyncService? sync;
     try {
       sync = await _makeSync();
@@ -719,7 +897,7 @@ class AppState extends ChangeNotifier {
         return SaveResult(
           ok: true,
           synced: false,
-          message: '已存入本机待提交队列（$msg）。联网后点“同步刷新”会自动重试提交',
+          message: '已存入本机，首页显示待上传 ${outbox.length} 条（$msg）；有网后点“待上传”重试',
         );
       }
     }
@@ -728,10 +906,10 @@ class AppState extends ChangeNotifier {
     );
     await store.saveOutbox(outbox);
     notifyListeners();
-    return const SaveResult(
+    return SaveResult(
       ok: true,
       synced: false,
-      message: '已存入本机待提交队列，联网后点“同步刷新”会自动重试提交',
+      message: '已存入本机，首页显示待上传 ${outbox.length} 条；有网后点“待上传”重试',
     );
   }
 
@@ -747,32 +925,9 @@ class AppState extends ChangeNotifier {
     }
     final now = nowIsoStr();
 
-    final actor = cfg.role.label;
-    if (cfg.role == AppRole.member) {
-      final old = isNew ? null : findRecord(draft.id);
-      final hist = <RecordChange>[
-        ...?old?.history,
-        RecordChange(
-          time: now,
-          user: actor,
-          action: isNew ? '成员新增' : '成员修改',
-          detail: describeRecordEdit(old, draft),
-        ),
-      ];
-      final data = draft.copyWith(
-        id: draft.id.isEmpty ? genUuid() : draft.id,
-        createTime: isNew || draft.createTime.isEmpty ? now : draft.createTime,
-        updateTime: now,
-        isDeleted: false,
-        history: hist,
-      );
-      return _submitPending(
-        changeType: isNew ? 'create' : 'update',
-        data: data,
-      );
-    }
+    final actor = cfg.nickname.trim().isEmpty ? cfg.role.label : cfg.nickname.trim();
 
-    // 管理员：直接改正式库
+    // 管理员和编辑者都直接改正式库；只有回收站相关操作需要管理员审核。
     final current = cache?.data ?? MainData.empty();
     final list = current.list
         .map((e) => RecordModel.fromJson(e.toJson()))
@@ -825,10 +980,9 @@ class AppState extends ChangeNotifier {
       version: current.version + 1,
       updatedAt: now,
       list: list,
+      reminders: current.reminders,
     );
-    final res = await _adminCommit(newData);
-    if (res.ok) await _applyNativeReminder(saved);
-    return res;
+    return _adminCommit(newData);
   }
 
   Future<SaveResult> deleteRecord(String id) async {
@@ -869,20 +1023,27 @@ class AppState extends ChangeNotifier {
       ],
     );
     final res = await _adminCommit(
-      MainData(version: current.version + 1, updatedAt: now, list: list),
+      MainData(version: current.version + 1, updatedAt: now, list: list, reminders: current.reminders),
     );
     if (res.ok) await NativeBridge.cancelReminder(id);
     return res;
   }
 
   Future<SaveResult> restoreRecord(String id) async {
-    if (role != AppRole.admin) {
-      return const SaveResult(ok: false, synced: false, message: '只有管理员可以恢复记录');
+    if (role != AppRole.admin && role != AppRole.member) {
+      return const SaveResult(ok: false, synced: false, message: '只读访客不能恢复记录');
     }
     final current = cache?.data ?? MainData.empty();
     final idx = current.list.indexWhere((r) => r.id == id && r.isDeleted);
     if (idx < 0)
       return const SaveResult(ok: false, synced: false, message: '回收站里没有这条记录');
+    final oldForMember = current.list[idx];
+    if (role == AppRole.member) {
+      return _submitPending(
+        changeType: 'restore',
+        data: RecordModel.fromJson(oldForMember.toJson()),
+      );
+    }
     final now = nowIsoStr();
     final list = current.list
         .map((e) => RecordModel.fromJson(e.toJson()))
@@ -897,9 +1058,8 @@ class AppState extends ChangeNotifier {
       ],
     );
     final res = await _adminCommit(
-      MainData(version: current.version + 1, updatedAt: now, list: list),
+      MainData(version: current.version + 1, updatedAt: now, list: list, reminders: current.reminders),
     );
-    if (res.ok) await _applyNativeReminder(list[idx]);
     return res;
   }
 
@@ -917,7 +1077,7 @@ class AppState extends ChangeNotifier {
         .toList();
     list.removeAt(idx);
     final res = await _adminCommit(
-      MainData(version: current.version + 1, updatedAt: now, list: list),
+      MainData(version: current.version + 1, updatedAt: now, list: list, reminders: current.reminders),
     );
     if (res.ok) await NativeBridge.cancelReminder(id);
     return res;
@@ -957,6 +1117,8 @@ class AppState extends ChangeNotifier {
                       ? '同意新增'
                       : p.apply.changeType == 'delete'
                       ? '同意删除'
+                      : p.apply.changeType == 'restore'
+                      ? '同意从回收站恢复'
                       : '同意修改'}（提交人：${p.apply.submitUser}）',
             ),
           ],
@@ -966,6 +1128,7 @@ class AppState extends ChangeNotifier {
         version: newData.version,
         updatedAt: newData.updatedAt,
         list: adjusted,
+        reminders: c.data.reminders,
       );
     } catch (e) {
       return _errText(e);
@@ -973,7 +1136,7 @@ class AppState extends ChangeNotifier {
 
     String newSha;
     try {
-      newSha = await sync.pushMain(newData, sha: c.sha.isEmpty ? null : c.sha);
+      newSha = await sync.pushMain(newData, expectedSha: c.sha);
     } catch (e) {
       lastSyncError = _errText(e);
       notifyListeners();
@@ -989,9 +1152,6 @@ class AppState extends ChangeNotifier {
     await store.saveCache(nc);
     pendingList = pendingList.where((e) => e.fileName != p.fileName).toList();
     lastSyncAt = nc.fetchedAt;
-    for (final r in newData.list) {
-      if (r.id == p.apply.data.id) await _applyNativeReminder(r);
-    }
     notifyListeners();
 
     try {
@@ -1024,14 +1184,108 @@ class AppState extends ChangeNotifier {
     }
   }
 
+  // ---------- 独立提醒 ----------
+  Future<SaveResult> addReminder({
+    required String title,
+    required String date,
+  }) async {
+    final cfg = config;
+    if (cfg == null)
+      return const SaveResult(ok: false, synced: false, message: '尚未配置本机');
+    if (cfg.role != AppRole.admin && cfg.role != AppRole.member) {
+      return const SaveResult(ok: false, synced: false, message: '只读访客不能添加提醒');
+    }
+    final t = title.trim();
+    if (t.isEmpty) {
+      return const SaveResult(ok: false, synced: false, message: '请填写提醒的事由');
+    }
+    if (!isValidYmd(date)) {
+      return const SaveResult(ok: false, synced: false, message: '提醒日期格式应为 2026-12-31');
+    }
+    final current = cache?.data ?? MainData.empty();
+    final now = nowIsoStr();
+    final item = ReminderItem(
+      id: genUuid(),
+      title: t,
+      date: date,
+      createTime: now,
+      updateTime: now,
+    );
+    final list = <ReminderItem>[...current.reminders, item];
+    final res = await _adminCommit(
+      MainData(
+        version: current.version + 1,
+        updatedAt: now,
+        list: current.list,
+        reminders: list,
+      ),
+    );
+    if (res.ok) await _applyReminder(item);
+    return res;
+  }
+
+  Future<SaveResult> deleteReminder(String id) async {
+    if (role != AppRole.admin && role != AppRole.member) {
+      return const SaveResult(ok: false, synced: false, message: '只读访客不能删除提醒');
+    }
+    final current = cache?.data ?? MainData.empty();
+    if (!current.reminders.any((e) => e.id == id)) {
+      return const SaveResult(ok: false, synced: false, message: '提醒不存在或已删除');
+    }
+    final now = nowIsoStr();
+    final list = current.reminders.where((e) => e.id != id).toList();
+    final res = await _adminCommit(
+      MainData(
+        version: current.version + 1,
+        updatedAt: now,
+        list: current.list,
+        reminders: list,
+      ),
+    );
+    if (res.ok) await NativeBridge.cancelReminder(id);
+    return res;
+  }
+
   // ---------- 导入导出 ----------
-  String exportJson() {
-    return const JsonEncoder.withIndent('  ').convert(<String, dynamic>{
-      'app': 'renqing',
-      'version': 1,
-      'exportedAt': nowIsoStr(),
-      'data': (cache?.data ?? MainData.empty()).toJson(),
-    });
+  String exportJson() => buildBackupJson(cache?.data ?? MainData.empty());
+
+  /// 解析备份文本，失败抛 FormatException。
+  BackupInfo previewBackup(String text) => parseBackupJson(text);
+
+  Future<String?> autoBackupText() => store.loadAutoBackupText();
+
+  /// 用备份整个替换正式账本（管理员，先由界面验证回收站密码并二次确认）。
+  /// 离线也能恢复：先保存本机并标记待上传，有网再上传。
+  Future<SaveResult> restoreBackup(BackupInfo info) async {
+    if (role != AppRole.admin) {
+      return const SaveResult(ok: false, synced: false, message: '只有管理员可以恢复备份');
+    }
+    final current = cache?.data ?? MainData.empty();
+    final now = nowIsoStr();
+    final list = info.data.list
+        .map((e) => RecordModel.fromJson(e.toJson()))
+        .toList();
+    final reminders = info.data.reminders
+        .map(
+          (e) => ReminderItem.fromJson({
+            'id': e.id,
+            'title': e.title,
+            'date': e.date,
+            'createTime': e.createTime,
+            'updateTime': e.updateTime,
+          }),
+        )
+        .toList();
+    final res = await _adminCommit(
+      MainData(
+        version: (current.version > info.data.version ? current.version : info.data.version) + 1,
+        updatedAt: now,
+        list: list,
+        reminders: reminders,
+      ),
+    );
+    if (res.ok) await syncAllReminders();
+    return res;
   }
 
   Future<String?> importJson(String text) async {
@@ -1068,7 +1322,7 @@ class AppState extends ChangeNotifier {
     if (changed == 0) return '没有可导入的有效记录（每条记录需要有 id 和姓名）';
     final now = nowIsoStr();
     final res = await _adminCommit(
-      MainData(version: current.version + 1, updatedAt: now, list: list),
+      MainData(version: current.version + 1, updatedAt: now, list: list, reminders: current.reminders),
     );
     return res.synced ? null : res.message;
   }
@@ -1088,12 +1342,9 @@ class AppState extends ChangeNotifier {
       );
     }
     final res = await _adminCommit(
-      MainData(version: current.version + 1, updatedAt: now, list: list),
+      MainData(version: current.version + 1, updatedAt: now, list: list, reminders: current.reminders),
     );
     if (!res.ok) throw Exception(res.message);
-    for (final r in records) {
-      if (r.remindDate.isNotEmpty) await _applyNativeReminder(r);
-    }
     return records.length;
   }
 }
