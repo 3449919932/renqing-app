@@ -156,6 +156,8 @@ jobs:
             - 新增「家庭相册」：照片/短视频存到人情簿数据仓库的 Release 附件，管理员和编辑者可上传，只读成员可看，删除限上传者和管理员
             - 相册支持容量上限、单个视频上限、保留天数与自动清理，所有成员共享设置
             - 更新源优先读取 Gitee，减少 CDN 缓存导致收不到更新的情况
+            - 修复家庭相册进入时提示“Gitee Release 返回格式异常”的问题
+            - 安卓应用内更新增加下载进度和百分比显示，并改进下载中断提示
 
             同一版本同时提供 iOS 与安卓安装包：
             - `renqing-ios-v${{ needs.meta.outputs.version }}.ipa`：iOS 包（Ad-hoc 签名，用 TrollStore 打开安装）
@@ -183,7 +185,7 @@ jobs:
           base = f"https://github.com/3449919932/renqing-app/releases/download/v{v}"
           data = {
               "version": v,
-              "notes": f"人情簿 v{v}（构建 #{os.environ['RUN_NUMBER']}）\n新增：管理员可在 App 内成员管理切换编辑者/只读；新增家庭相册（Release 附件存照片和短视频，支持容量上限与自动清理）。",
+              "notes": f"人情簿 v{v}（构建 #{os.environ['RUN_NUMBER']}）\n新增：管理员可在 App 内成员管理切换编辑者/只读；新增家庭相册（Release 附件存照片和短视频，支持容量上限与自动清理）。\n修复：家庭相册加载失败；安卓应用内更新增加下载进度与百分比显示。",
               "androidUrl": f"{base}/renqing-android-v{v}.apk",
               "androidSha256": os.environ['APK_SHA'],
               "iosUrl": f"{base}/renqing-ios-v{v}.ipa",
