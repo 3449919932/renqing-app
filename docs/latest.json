@@ -1,9 +1,9 @@
 {
-  "version": "1.1.0",
-  "notes": "人情簿 v1.1.0（构建 #30\n新增：记一笔大按钮、按人查看往来与一键回礼、按年/月/事由统计、回礼提醒、凭证照片、修改历史、批量导入旧账、清单分享、应用内检查更新。",
-  "androidUrl": "https://github.com/3449919932/renqing-app/releases/download/v1.1.0/renqing-android-v1.1.0.apk",
-  "androidSha256": "7a18244700e00805d5ed5021aaefc8a16ef0deb89c5783ec5037642d6b303b09",
-  "iosUrl": "https://github.com/3449919932/renqing-app/releases/download/v1.1.0/renqing-ios-v1.1.0.ipa",
-  "iosSha256": "b717a4861f980fce04e9f2fe0277c13bdb6d364e69b6efd4b8d648a3c7b42efc",
-  "pageUrl": "https://github.com/3449919932/renqing-app/releases/tag/v1.1.0"
+  "version": "1.2.0",
+  "notes": "人情簿 v1.2.0（构建 #34\n新增：记一笔大按钮、按人查看往来与一键回礼、按年/月/事由统计、回礼提醒、凭证照片、修改历史、批量导入旧账、清单分享、应用内检查更新。",
+  "androidUrl": "https://github.com/3449919932/renqing-app/releases/download/v1.2.0/renqing-android-v1.2.0.apk",
+  "androidSha256": "9cd55ff04415c5399c5a7ec133edf68c6e32311bbe8c361e6bfa5b71a0a58f63",
+  "iosUrl": "https://github.com/3449919932/renqing-app/releases/download/v1.2.0/renqing-ios-v1.2.0.ipa",
+  "iosSha256": "f2e9cd74cb24ae63aa2cce84deffaa3f6d8773e6d2eae3aa3d1c7caebf6e14b4",
+  "pageUrl": "https://github.com/3449919932/renqing-app/releases/tag/v1.2.0"
 }
