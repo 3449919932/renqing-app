@@ -632,7 +632,10 @@ class GiteeClient {
     if (resp.statusCode != 200) {
       _fail(resp.statusCode, utf8.decode(resp.bodyBytes, allowMalformed: true));
     }
-    final obj = jsonDecode(utf8.decode(resp.bodyBytes));
+    final text = utf8.decode(resp.bodyBytes, allowMalformed: true).trim();
+    if (text.isEmpty || text == 'null') return null;
+    final obj = jsonDecode(text);
+    if (obj == null) return null;
     if (obj is! Map) throw GiteeApiException('Gitee Release 返回格式异常');
     return GiteeReleaseInfo.fromJson(obj.cast<String, dynamic>());
   }

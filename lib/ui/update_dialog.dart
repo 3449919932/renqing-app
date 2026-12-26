@@ -70,6 +70,19 @@ Future<void> showUpdateDialog(BuildContext context, UpdateInfo info) async {
   final hasPackage = url.isNotEmpty;
   String? status;
   var busy = false;
+  var receivedBytes = 0;
+  var totalBytes = 0;
+
+  String fmtBytes(int bytes) {
+    if (bytes <= 0) return '0 MB';
+    final mb = bytes / 1024 / 1024;
+    return mb >= 100 ? '${mb.toStringAsFixed(0)} MB' : '${mb.toStringAsFixed(1)} MB';
+  }
+
+  int percentOf() {
+    if (totalBytes <= 0) return 0;
+    return (receivedBytes * 100 / totalBytes).round().clamp(0, 100).toInt();
+  }
 
   await showDialog<void>(
     context: context,
@@ -85,6 +98,8 @@ Future<void> showUpdateDialog(BuildContext context, UpdateInfo info) async {
           setD(() {
             busy = true;
             status = null;
+            receivedBytes = 0;
+            totalBytes = 0;
           });
           try {
             if (isAndroid) {
@@ -92,6 +107,13 @@ Future<void> showUpdateDialog(BuildContext context, UpdateInfo info) async {
                 url: info.androidUrl,
                 sha256: info.androidSha256,
                 fileName: 'renqing-android-v${info.version}.apk',
+                onProgress: (received, total) {
+                  if (!ctx.mounted) return;
+                  setD(() {
+                    receivedBytes = received;
+                    totalBytes = total;
+                  });
+                },
               );
               if (!ctx.mounted) return;
               Navigator.of(ctx).pop();
@@ -132,6 +154,8 @@ Future<void> showUpdateDialog(BuildContext context, UpdateInfo info) async {
           }
         }
 
+        final pct = percentOf();
+        final hasTotal = totalBytes > 0;
         return AlertDialog(
           title: Text(
             '发现新版本 v${info.version}',
@@ -167,6 +191,31 @@ Future<void> showUpdateDialog(BuildContext context, UpdateInfo info) async {
                     fontWeight: FontWeight.w600,
                   ),
                 ),
+                if (isAndroid && busy) ...<Widget>[
+                  const SizedBox(height: 14),
+                  ClipRRect(
+                    borderRadius: BorderRadius.circular(8),
+                    child: LinearProgressIndicator(
+                      value: hasTotal ? (receivedBytes / totalBytes).clamp(0.0, 1.0).toDouble() : null,
+                      minHeight: 10,
+                      backgroundColor: AppColors.amberSoft,
+                      color: AppColors.red,
+                    ),
+                  ),
+                  const SizedBox(height: 8),
+                  Text(
+                    hasTotal
+                        ? '已下载 ${fmtBytes(receivedBytes)} / ${fmtBytes(totalBytes)}（$pct%）'
+                        : receivedBytes > 0
+                        ? '已下载 ${fmtBytes(receivedBytes)}，正在下载…'
+                        : '正在连接下载服务器…',
+                    style: const TextStyle(
+                      fontSize: 14.5,
+                      color: AppColors.ink,
+                      fontWeight: FontWeight.w700,
+                    ),
+                  ),
+                ],
                 if (status != null) ...<Widget>[
                   const SizedBox(height: 12),
                   Container(
@@ -200,10 +249,10 @@ Future<void> showUpdateDialog(BuildContext context, UpdateInfo info) async {
             TextButton(
               onPressed: busy || !hasPackage ? null : startInstall,
               child: busy
-                  ? const Row(
+                  ? Row(
                       mainAxisSize: MainAxisSize.min,
                       children: <Widget>[
-                        SizedBox(
+                        const SizedBox(
                           width: 16,
                           height: 16,
                           child: CircularProgressIndicator(
@@ -211,10 +260,10 @@ Future<void> showUpdateDialog(BuildContext context, UpdateInfo info) async {
                             color: AppColors.red,
                           ),
                         ),
-                        SizedBox(width: 8),
+                        const SizedBox(width: 8),
                         Text(
-                          '下载中…',
-                          style: TextStyle(
+                          isAndroid && hasTotal ? '下载中 $pct%' : '下载中…',
+                          style: const TextStyle(
                             fontSize: 17,
                             color: AppColors.red,
                             fontWeight: FontWeight.w800,

@@ -97,6 +97,6 @@ void main() {
 
   test('更新源优先使用 Gitee 且版本已升级', () {
     expect(UpdateService.defaultManifestUrls.first, contains('gitee.com'));
-    expect(kAppVersion, '1.3.0');
+    expect(kAppVersion, '1.3.1');
   });
 }

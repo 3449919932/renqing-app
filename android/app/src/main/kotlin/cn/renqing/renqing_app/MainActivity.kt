@@ -56,6 +56,7 @@ class MainActivity : FlutterActivity() {
     private var pendingPhotoResult: MethodChannel.Result? = null
     private var pendingVideoResult: MethodChannel.Result? = null
     private var photoCameraFile: File? = null
+    private var downloadProgressChannel: MethodChannel? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -129,6 +130,7 @@ class MainActivity : FlutterActivity() {
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
+        downloadProgressChannel = MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "renqing/download_progress")
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "renqing/native").setMethodCallHandler { call, result ->
             when (call.method) {
                 "speak" -> {
@@ -452,18 +454,29 @@ class MainActivity : FlutterActivity() {
             return
         }
         Thread {
+            fun reportProgress(received: Long, total: Long) {
+                val ch = downloadProgressChannel ?: return
+                runOnUiThread {
+                    try {
+                        ch.invokeMethod("progress", mapOf("received" to received, "total" to total))
+                    } catch (_: Exception) {
+                    }
+                }
+            }
             try {
                 val safeName = fileName.replace("/", "_").replace("\\", "_")
                 val outFile = File(cacheDir, safeName)
                 var current = URL(url)
                 var conn: HttpURLConnection? = null
                 var redirects = 0
-                while (redirects < 6) {
+                while (redirects < 8) {
                     conn = (current.openConnection() as HttpURLConnection).apply {
                         instanceFollowRedirects = false
                         connectTimeout = 20000
-                        readTimeout = 60000
+                        readTimeout = 30000
                         setRequestProperty("User-Agent", "renqing-app")
+                        setRequestProperty("Accept-Encoding", "identity")
+                        setRequestProperty("Connection", "close")
                     }
                     val code = conn.responseCode
                     if (code in 300..399) {
@@ -478,12 +491,33 @@ class MainActivity : FlutterActivity() {
                     break
                 }
                 val c = conn ?: throw Exception("无法连接下载服务器")
+                val totalBytes = c.getHeaderField("Content-Length")?.toLongOrNull() ?: -1L
+                reportProgress(0L, totalBytes)
+                var received = 0L
+                var lastReport = 0L
+                val buf = ByteArray(64 * 1024)
                 c.inputStream.use { input ->
                     outFile.outputStream().use { output ->
-                        input.copyTo(output)
+                        while (true) {
+                            val n = input.read(buf)
+                            if (n <= 0) break
+                            output.write(buf, 0, n)
+                            received += n
+                            val now = System.currentTimeMillis()
+                            if (now - lastReport >= 200 || (totalBytes > 0 && received >= totalBytes)) {
+                                lastReport = now
+                                reportProgress(received, totalBytes)
+                            }
+                        }
+                        output.flush()
                     }
                 }
                 c.disconnect()
+                reportProgress(received, totalBytes)
+                if (totalBytes > 0 && received < totalBytes) {
+                    outFile.delete()
+                    throw Exception("下载中断，已下载 ${received * 100 / totalBytes}%，请重试")
+                }
                 if (outFile.length() < 1024) {
                     throw Exception("下载的安装包不完整")
                 }
@@ -509,7 +543,12 @@ class MainActivity : FlutterActivity() {
                 }
             } catch (e: Exception) {
                 runOnUiThread {
-                    result.error("DOWNLOAD_FAIL", e.message ?: "下载失败，请检查网络后重试", null)
+                    val msg = if (e is java.net.SocketTimeoutException) {
+                        "下载超时，请检查网络后重试"
+                    } else {
+                        e.message ?: "下载失败，请检查网络后重试"
+                    }
+                    result.error("DOWNLOAD_FAIL", msg, null)
                 }
             }
         }.start()

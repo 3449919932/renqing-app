@@ -8,6 +8,9 @@ import 'package:flutter/services.dart';
 /// 不联网，不上传照片或文字。
 class NativeBridge {
   static const MethodChannel _channel = MethodChannel('renqing/native');
+  static const MethodChannel _downloadProgressChannel = MethodChannel(
+    'renqing/download_progress',
+  );
 
   /// 全局朗读参数：由设置页保存后传入原生端（语速 0.6~1.4，音高 0.8~1.2）。
   static double speechRate = 1.0;
@@ -213,7 +216,19 @@ class NativeBridge {
     required String url,
     String sha256 = '',
     String fileName = 'renqing-update.apk',
+    void Function(int received, int total)? onProgress,
   }) async {
+    if (onProgress != null) {
+      _downloadProgressChannel.setMethodCallHandler((call) async {
+        if (call.method != 'progress') return;
+        final args = call.arguments;
+        if (args is Map) {
+          final received = (args['received'] as num?)?.toInt() ?? 0;
+          final total = (args['total'] as num?)?.toInt() ?? 0;
+          onProgress(received, total < 0 ? 0 : total);
+        }
+      });
+    }
     try {
       await _channel.invokeMethod<void>('downloadAndInstall', <String, dynamic>{
         'url': url,
@@ -224,6 +239,10 @@ class NativeBridge {
       throw Exception(e.message ?? '下载安装失败');
     } on MissingPluginException {
       throw Exception('当前设备不支持应用内安装');
+    } finally {
+      if (onProgress != null) {
+        _downloadProgressChannel.setMethodCallHandler(null);
+      }
     }
   }
 
