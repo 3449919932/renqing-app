@@ -1,9 +1,9 @@
 {
   "version": "1.3.1",
-  "notes": "人情簿 v1.3.1（构建 #44）\n新增：管理员可在 App 内成员管理切换编辑者/只读；新增家庭相册（Release 附件存照片和短视频，支持容量上限与自动清理）。\n修复：家庭相册加载失败；安卓应用内更新增加下载进度与百分比显示。",
-  "androidUrl": "https://github.com/3449919932/renqing-app/releases/download/v1.3.1/renqing-android-v1.3.1.apk",
+  "notes": "人情簿 v1.3.1（构建 #44）\n修复：家庭相册加载失败；安卓应用内更新增加下载进度与百分比显示。",
+  "androidUrl": "https://gitee.com/dafeiyu_x/renqingpu-updata/releases/download/v1.3.1/renqing-android-v1.3.1.apk",
   "androidSha256": "aa95c15b33ceaf501b1fc5991bf3a585290f7adf454b9e49d0ff3e54b088a429",
-  "iosUrl": "https://github.com/3449919932/renqing-app/releases/download/v1.3.1/renqing-ios-v1.3.1.ipa",
+  "iosUrl": "https://gitee.com/dafeiyu_x/renqingpu-updata/releases/download/v1.3.1/renqing-ios-v1.3.1.ipa",
   "iosSha256": "c84a78cb91066bf8c0bf70508fb6fb6c7d299a741803c54a29db3091c74eba73",
-  "pageUrl": "https://github.com/3449919932/renqing-app/releases/tag/v1.3.1"
+  "pageUrl": "https://gitee.com/dafeiyu_x/renqingpu-updata/releases/tag/v1.3.1"
 }
