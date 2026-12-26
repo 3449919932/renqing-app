@@ -27,15 +27,60 @@ class HomeScreen extends StatefulWidget {
 
 class _HomeScreenState extends State<HomeScreen> {
   final GlobalKey<ScaffoldState> _scaffoldKey = GlobalKey<ScaffoldState>();
+  bool _rolePromptOpen = false;
+  bool _startupRolePrompted = false;
 
   @override
   void initState() {
     super.initState();
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted) return;
+      final app = AppScope.of(context);
       // 启动时静默检查一次更新，有新版本就在首页显示提示条。
-      AppScope.of(context).checkForUpdate(silent: true);
+      app.checkForUpdate(silent: true);
+      // 启动时也自动同步一次，顺便核对管理员是否改了本机权限。
+      _startupSync();
     });
+  }
+
+  Future<void> _startupSync() async {
+    final app = AppScope.of(context);
+    final ok = await app.refresh(silent: true);
+    if (!mounted) return;
+    _showRoleNotice(app);
+    if (ok && app.editorUpgradeReady) {
+      await _maybeOfferEditorUpgrade(app, startup: true);
+    }
+  }
+
+  void _showRoleNotice(AppState app) {
+    final notice = app.takeRoleChangeNotice();
+    if (notice != null && mounted) {
+      showAppSnack(context, notice);
+    }
+  }
+
+  Future<void> _maybeOfferEditorUpgrade(
+    AppState app, {
+    bool startup = false,
+  }) async {
+    if (!app.editorUpgradeReady || _rolePromptOpen) return;
+    if (startup && _startupRolePrompted) return;
+    if (startup) _startupRolePrompted = true;
+    if (ModalRoute.of(context)?.isCurrent != true) return;
+    _rolePromptOpen = true;
+    try {
+      final applied = await showRoleUpgradeDialog(context, app);
+      if (!mounted || applied != true) return;
+      final ok = await app.refresh(silent: true);
+      if (!mounted) return;
+      showAppSnack(
+        context,
+        ok ? '已切换为编辑者，现在可以直接新增和修改记录了' : '已切换为编辑者；联网后再点同步',
+      );
+    } finally {
+      _rolePromptOpen = false;
+    }
   }
 
   String _dateLine() {
@@ -49,8 +94,13 @@ class _HomeScreenState extends State<HomeScreen> {
     if (app.syncing) return;
     final ok = await app.refresh();
     if (!mounted) return;
+    _showRoleNotice(app);
     if (ok) {
       app.checkForUpdate(silent: true);
+      final wasViewer = app.role == AppRole.viewer;
+      await _maybeOfferEditorUpgrade(app);
+      if (!mounted) return;
+      if (wasViewer && app.role == AppRole.member) return;
       if (app.skippedPending > 0) {
         showAppSnack(
           context,
@@ -193,6 +243,16 @@ class _HomeScreenState extends State<HomeScreen> {
                         actionLabel: '去更新',
                         onTap: () =>
                             showUpdateDialog(context, app.availableUpdate!),
+                      ),
+
+                    if (app.editorUpgradeReady)
+                      _NoticeBanner(
+                        icon: Icons.person_add_alt_1_rounded,
+                        color: AppColors.green,
+                        bg: AppColors.greenSoft,
+                        text: '管理员已将你设为编辑者，点这里启用编辑',
+                        actionLabel: '去启用',
+                        onTap: () => _maybeOfferEditorUpgrade(app),
                       ),
 
                     if (canEdit) ...<Widget>[
@@ -849,4 +909,108 @@ Future<void> showConflictDialog(BuildContext context, AppState app) async {
       );
     },
   );
+}
+
+Future<bool?> showRoleUpgradeDialog(BuildContext context, AppState app) async {
+  final pwdC = TextEditingController();
+  String? err;
+  var busy = false;
+  final done = await showDialog<bool>(
+    context: context,
+    barrierDismissible: false,
+    builder: (ctx) => StatefulBuilder(
+      builder: (ctx, setD) {
+        Future<void> submit() async {
+          if (busy) return;
+          if (pwdC.text.length < 4) {
+            setD(() => err = '请输入至少 4 位的编辑密码');
+            return;
+          }
+          setD(() {
+            busy = true;
+            err = null;
+          });
+          final e = await app.promoteToEditor(pwdC.text);
+          if (!ctx.mounted) return;
+          if (e != null) {
+            setD(() {
+              busy = false;
+              err = e;
+            });
+            return;
+          }
+          Navigator.of(ctx).pop(true);
+        }
+
+        return AlertDialog(
+          title: const Text(
+            '管理员已把你设为编辑者',
+            style: TextStyle(fontSize: 20, fontWeight: FontWeight.w900),
+          ),
+          content: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: <Widget>[
+                const Text(
+                  '你的 Gitee 账号现在已经可以编辑了。输入一次编辑密码就能直接新增、修改账本，不用退出账号，也不用重新填仓库地址、令牌和同步密钥。',
+                  style: TextStyle(fontSize: 16, height: 1.5),
+                ),
+                const SizedBox(height: 12),
+                PasswordField(
+                  controller: pwdC,
+                  hint: '编辑密码（管理员给的，至少 4 位）',
+                  enabled: !busy,
+                  onSubmitted: (_) => submit(),
+                ),
+                if (err != null)
+                  Padding(
+                    padding: const EdgeInsets.only(top: 10),
+                    child: Text(
+                      err!,
+                      style: const TextStyle(
+                        fontSize: 15,
+                        color: AppColors.red,
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
+                  ),
+              ],
+            ),
+          ),
+          actions: <Widget>[
+            TextButton(
+              onPressed: busy ? null : () => Navigator.of(ctx).pop(false),
+              child: const Text(
+                '稍后再说',
+                style: TextStyle(fontSize: 17, color: AppColors.inkSub),
+              ),
+            ),
+            TextButton(
+              onPressed: busy ? null : submit,
+              child: busy
+                  ? const SizedBox(
+                      width: 18,
+                      height: 18,
+                      child: CircularProgressIndicator(
+                        strokeWidth: 2.2,
+                        color: AppColors.green,
+                      ),
+                    )
+                  : const Text(
+                      '启用编辑',
+                      style: TextStyle(
+                        fontSize: 17,
+                        fontWeight: FontWeight.w900,
+                        color: AppColors.green,
+                      ),
+                    ),
+            ),
+          ],
+        );
+      },
+    ),
+  );
+  pwdC.dispose();
+  return done;
 }

@@ -4,8 +4,8 @@ import '../core/native_bridge.dart';
 import 'theme.dart';
 import 'widgets.dart';
 
-/// 待回礼 / 已回礼列表顶部的大字搜索栏：可直接输入姓名、事由或备注，
-/// 也可以点右侧麦克风直接说名字；如果手机没有语音识别，还能点“听名字找人”。
+/// 待回礼 / 已回礼 / 已送礼列表顶部的找人区：
+/// 最上方是醒目的大按钮“听名字找人”，下面一行是缩小后的搜索框和话筒。
 class PersonSearchBar extends StatefulWidget {
   final TextEditingController controller;
   final ValueChanged<String> onChanged;
@@ -105,16 +105,38 @@ class _PersonSearchBarState extends State<PersonSearchBar> {
     return Padding(
       padding: const EdgeInsets.fromLTRB(20, 4, 20, 8),
       child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
         children: <Widget>[
+          if (widget.onListenNames != null) ...<Widget>[
+            SizedBox(
+              height: 54,
+              child: FilledButton.icon(
+                onPressed: widget.onListenNames,
+                icon: const Icon(Icons.volume_up_rounded, size: 28),
+                label: const Text(
+                  '听名字找人',
+                  style: TextStyle(fontSize: 22, fontWeight: FontWeight.w900),
+                ),
+                style: FilledButton.styleFrom(
+                  backgroundColor: AppColors.green,
+                  foregroundColor: Colors.white,
+                  padding: const EdgeInsets.symmetric(horizontal: 14),
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(18),
+                  ),
+                ),
+              ),
+            ),
+            const SizedBox(height: 8),
+          ],
           Row(
             children: <Widget>[
               Expanded(
                 child: Container(
-                  height: 46,
+                  height: 40,
                   decoration: BoxDecoration(
                     color: AppColors.card,
-                    borderRadius: BorderRadius.circular(18),
+                    borderRadius: BorderRadius.circular(14),
                     border: Border.all(color: AppColors.border, width: 1.5),
                   ),
                   alignment: Alignment.center,
@@ -124,37 +146,42 @@ class _PersonSearchBarState extends State<PersonSearchBar> {
                     textInputAction: TextInputAction.search,
                     onSubmitted: (_) => FocusScope.of(context).unfocus(),
                     style: const TextStyle(
-                      fontSize: 17,
+                      fontSize: 15,
                       fontWeight: FontWeight.w700,
                       color: AppColors.ink,
                     ),
                     decoration: InputDecoration(
                       hintText: widget.hintText,
                       hintStyle: const TextStyle(
-                        fontSize: 15,
+                        fontSize: 13.5,
                         fontWeight: FontWeight.w500,
                         color: AppColors.inkSub,
                       ),
                       border: InputBorder.none,
                       isCollapsed: true,
-                      contentPadding: const EdgeInsets.symmetric(vertical: 12),
+                      contentPadding: const EdgeInsets.symmetric(vertical: 10),
                       prefixIcon: const Icon(
                         Icons.search_rounded,
-                        size: 22,
+                        size: 19,
                         color: AppColors.inkSub,
                       ),
                       prefixIconConstraints: const BoxConstraints(
-                        minWidth: 38,
-                        minHeight: 38,
+                        minWidth: 32,
+                        minHeight: 32,
                       ),
                       suffixIcon: widget.controller.text.isEmpty
                           ? null
                           : IconButton(
                               onPressed: _clear,
                               tooltip: '清空搜索',
+                              padding: EdgeInsets.zero,
+                              constraints: const BoxConstraints(
+                                minWidth: 34,
+                                minHeight: 34,
+                              ),
                               icon: const Icon(
                                 Icons.cancel_rounded,
-                                size: 22,
+                                size: 19,
                                 color: AppColors.inkSub,
                               ),
                             ),
@@ -162,27 +189,27 @@ class _PersonSearchBarState extends State<PersonSearchBar> {
                   ),
                 ),
               ),
-              const SizedBox(width: 10),
+              const SizedBox(width: 8),
               Material(
                 color: AppColors.green,
-                borderRadius: BorderRadius.circular(18),
+                borderRadius: BorderRadius.circular(14),
                 child: InkWell(
-                  borderRadius: BorderRadius.circular(18),
+                  borderRadius: BorderRadius.circular(14),
                   onTap: _listening ? null : _voiceSearch,
                   child: SizedBox(
-                    width: 58,
-                    height: 46,
+                    width: 48,
+                    height: 40,
                     child: _listening
                         ? const Padding(
-                            padding: EdgeInsets.all(13),
+                            padding: EdgeInsets.all(11),
                             child: CircularProgressIndicator(
-                              strokeWidth: 3,
+                              strokeWidth: 2.6,
                               color: Colors.white,
                             ),
                           )
                         : const Icon(
                             Icons.mic_rounded,
-                            size: 24,
+                            size: 22,
                             color: Colors.white,
                           ),
                   ),
@@ -190,50 +217,18 @@ class _PersonSearchBarState extends State<PersonSearchBar> {
               ),
             ],
           ),
-          const SizedBox(height: 4),
-          Row(
-            children: <Widget>[
-              Expanded(
-                child: Padding(
-                  padding: const EdgeInsets.only(left: 4),
-                  child: Text(
-                    _listening ? '正在听，请说出姓名…' : '不认识字？点话筒说名字',
-                    style: TextStyle(
-                      fontSize: 14,
-                      fontWeight: FontWeight.w700,
-                      color: _listening ? AppColors.green : AppColors.inkSub,
-                    ),
-                  ),
+          if (_listening)
+            const Padding(
+              padding: EdgeInsets.only(left: 4, top: 5),
+              child: Text(
+                '正在听，请说出姓名…',
+                style: TextStyle(
+                  fontSize: 13,
+                  fontWeight: FontWeight.w700,
+                  color: AppColors.green,
                 ),
               ),
-              if (widget.onListenNames != null)
-                Expanded(
-                  flex: 2,
-                  child: SizedBox(
-                    height: 52,
-                    child: FilledButton.icon(
-                      onPressed: widget.onListenNames,
-                      icon: const Icon(Icons.volume_up_rounded, size: 28),
-                      label: const Text(
-                        '听名字找人',
-                        style: TextStyle(
-                          fontSize: 20,
-                          fontWeight: FontWeight.w900,
-                        ),
-                      ),
-                      style: FilledButton.styleFrom(
-                        backgroundColor: AppColors.green,
-                        foregroundColor: Colors.white,
-                        padding: const EdgeInsets.symmetric(horizontal: 12),
-                        shape: RoundedRectangleBorder(
-                          borderRadius: BorderRadius.circular(16),
-                        ),
-                      ),
-                    ),
-                  ),
-                ),
-            ],
-          ),
+            ),
         ],
       ),
     );

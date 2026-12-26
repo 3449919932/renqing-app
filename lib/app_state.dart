@@ -81,6 +81,19 @@ class AppState extends ChangeNotifier {
 
   bool get hasConflict => conflict != null;
 
+  // ---------- 身份自动刷新 ----------
+  /// 管理员在 Gitee 把本机账号改成可写后，刷新会置为 true，等待输入编辑密码启用。
+  bool editorUpgradeReady = false;
+
+  /// 身份被管理员改回只读等一次性提示，由页面取走显示。
+  String? roleChangeNotice;
+
+  String? takeRoleChangeNotice() {
+    final n = roleChangeNotice;
+    roleChangeNotice = null;
+    return n;
+  }
+
   // ---------- 应用内更新状态 ----------
   UpdateInfo? availableUpdate;
   bool checkingUpdate = false;
@@ -389,6 +402,8 @@ class AppState extends ChangeNotifier {
     syncKeyText = base64Encode(kb);
     lastSyncError = null;
     _sessionEditPassword = null;
+    editorUpgradeReady = false;
+    roleChangeNotice = null;
     phase = AppPhase.ready;
     notifyListeners();
 
@@ -436,6 +451,23 @@ class AppState extends ChangeNotifier {
       _sessionEditPassword = password;
     }
     return ok;
+  }
+
+  /// 管理员把本机账号改为编辑者后，输入一次编辑密码即可启用编辑，无需退出重登。
+  Future<String?> promoteToEditor(String password) async {
+    final cfg = config;
+    if (cfg == null) return '尚未配置本机';
+    if (!editorUpgradeReady || cfg.role != AppRole.viewer) {
+      return '当前没有待启用的编辑权限';
+    }
+    if (password.length < 4) return '请输入管理员给的编辑密码（至少 4 位）';
+    cfg.role = AppRole.member;
+    cfg.editHash = await PasswordHasher.hash(password);
+    await store.saveConfig(cfg);
+    _sessionEditPassword = password;
+    editorUpgradeReady = false;
+    notifyListeners();
+    return null;
   }
 
   /// 名单分页开关（设置页使用）。
@@ -513,6 +545,8 @@ class AppState extends ChangeNotifier {
     lastSyncError = null;
     lastSyncAt = null;
     _sessionEditPassword = null;
+    editorUpgradeReady = false;
+    roleChangeNotice = null;
     phase = AppPhase.setup;
     notifyListeners();
   }
@@ -581,6 +615,9 @@ class AppState extends ChangeNotifier {
       if (!await _quickOnline()) {
         throw GiteeApiException('当前没有网络，本机数据可正常使用；联网后再点“待上传/同步”');
       }
+      // 每次刷新都顺便核对 Gitee 上的真实权限：管理员改权限后重进或刷新即可感知。
+      final remoteRole = await _detectRemoteRole();
+      if (remoteRole != null) await _reconcileRemoteRole(remoteRole);
       final sync = await _makeSync();
       if (sync == null) throw GiteeApiException('本机缺少令牌或同步密钥，请重新配置');
       if (config!.role == AppRole.admin) {
@@ -593,11 +630,47 @@ class AppState extends ChangeNotifier {
       conflict = null;
       return true;
     } catch (e) {
-      lastSyncError = _errText(e);
+      final msg = _errText(e);
+      // 启动时的静默刷新遇到没网不弹错误横幅，保留本机离线可用体验。
+      if (!silent || !msg.contains('当前没有网络')) {
+        lastSyncError = msg;
+      }
       return false;
     } finally {
       syncing = false;
       notifyListeners();
+    }
+  }
+
+  Future<AppRole?> _detectRemoteRole() async {
+    final cfg = config;
+    if (cfg == null || token.isEmpty) return null;
+    final client = GiteeClient(owner: cfg.owner, repo: cfg.repo, token: token);
+    try {
+      final key = await client.detectRoleKey();
+      return AppRole.parse(key);
+    } catch (_) {
+      // 权限探测失败不阻塞正常同步，下次刷新再试。
+      return null;
+    } finally {
+      client.close();
+    }
+  }
+
+  Future<void> _reconcileRemoteRole(AppRole remoteRole) async {
+    final cfg = config;
+    if (cfg == null) return;
+    if (cfg.role == AppRole.viewer && remoteRole == AppRole.member) {
+      editorUpgradeReady = true;
+      return;
+    }
+    editorUpgradeReady = false;
+    if (cfg.role == AppRole.member && remoteRole == AppRole.viewer) {
+      cfg.role = AppRole.viewer;
+      cfg.editHash = null;
+      _sessionEditPassword = null;
+      await store.saveConfig(cfg);
+      roleChangeNotice = '管理员已将你的账号改为只读，现在只能查看';
     }
   }
 

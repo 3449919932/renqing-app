@@ -204,7 +204,11 @@ String speakName(String name) {
 }
 
 String speakDueText(String name, int balanceCents) =>
-    '${speakName(name)}，还差 ${speakYuan(balanceCents)}';
+    '${speakName(name)}，还差对方 ${speakYuan(balanceCents)}';
 
 String speakDoneText(String name, int moneyInCents, int moneyBackCents) =>
     '${speakName(name)}，他给我 ${speakYuan(moneyInCents)}，我给他 ${speakYuan(moneyBackCents)}';
+
+/// 已送礼（我给他多于他给我）：按“他还欠我多少”来朗读。
+String speakGiftText(String name, int overCents) =>
+    '${speakName(name)}，还欠我 ${speakYuan(overCents)}';

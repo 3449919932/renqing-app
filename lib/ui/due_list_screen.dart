@@ -189,7 +189,7 @@ class _DueListScreenState extends State<DueListScreen> {
     final picked = await showListenNamesScreen(
       context,
       records: all,
-      done: false,
+      mode: ListenNamesMode.due,
     );
     if (!mounted || picked == null) return;
     final q = picked.name.trim().isEmpty

@@ -9,29 +9,31 @@ import 'person_avatar.dart';
 import 'theme.dart';
 import 'widgets.dart';
 
-/// 听名字找人：不会打字、手机也没有语音识别时，由软件逐个念名字，
+enum ListenNamesMode { due, done, gift }
+
+/// 听名字找人：不会打字、手机也没有语音识别时，由软件逐个念名字和金额，
 /// 听到要找的人就点大按钮“找到了”，自动把搜索框填成该姓名。
 Future<RecordModel?> showListenNamesScreen(
   BuildContext context, {
   required List<RecordModel> records,
-  required bool done,
+  required ListenNamesMode mode,
 }) {
   return Navigator.of(context).push<RecordModel>(
     MaterialPageRoute<RecordModel>(
       fullscreenDialog: true,
-      builder: (_) => ListenNamesScreen(records: records, done: done),
+      builder: (_) => ListenNamesScreen(records: records, mode: mode),
     ),
   );
 }
 
 class ListenNamesScreen extends StatefulWidget {
   final List<RecordModel> records;
-  final bool done;
+  final ListenNamesMode mode;
 
   const ListenNamesScreen({
     super.key,
     required this.records,
-    required this.done,
+    required this.mode,
   });
 
   @override
@@ -68,11 +70,27 @@ class _ListenNamesScreenState extends State<ListenNamesScreen> {
 
   String _phrase(RecordModel r) {
     final name = _displayName(r);
-    if (widget.done) {
-      final event = r.event.trim().isEmpty ? '礼金' : r.event.trim();
-      return '$name，$event';
+    switch (widget.mode) {
+      case ListenNamesMode.due:
+        return speakDueText(name, r.balance);
+      case ListenNamesMode.done:
+        final event = r.event.trim().isEmpty ? '礼金' : r.event.trim();
+        return '$name，$event';
+      case ListenNamesMode.gift:
+        return speakGiftText(name, -r.balance);
     }
-    return '$name，还差${speakYuan(r.balance)}';
+  }
+
+  String _amountLine(RecordModel r) {
+    switch (widget.mode) {
+      case ListenNamesMode.due:
+        return '还差对方 ${fmtYuan(r.balance)}';
+      case ListenNamesMode.done:
+        final event = r.event.trim().isEmpty ? '礼金' : r.event.trim();
+        return '$event${r.remark.trim().isEmpty ? '' : ' · ${r.remark.trim()}'}';
+      case ListenNamesMode.gift:
+        return '还欠我 ${fmtYuan(-r.balance)}';
+    }
   }
 
   Future<void> _playCurrent() async {
@@ -172,7 +190,6 @@ class _ListenNamesScreenState extends State<ListenNamesScreen> {
       );
     }
     final r = _current;
-    final event = r.event.trim().isEmpty ? '礼金' : r.event.trim();
     final total = widget.records.length;
 
     return Scaffold(
@@ -261,9 +278,7 @@ class _ListenNamesScreenState extends State<ListenNamesScreen> {
                         ),
                         const SizedBox(height: 12),
                         Text(
-                          widget.done
-                              ? '$event${r.remark.trim().isEmpty ? '' : ' · ${r.remark.trim()}'}'
-                              : '还差 ${fmtYuan(r.balance)}${r.remark.trim().isEmpty ? '' : ' · ${r.remark.trim()}'}',
+                          _amountLine(r),
                           textAlign: TextAlign.center,
                           maxLines: 2,
                           overflow: TextOverflow.ellipsis,

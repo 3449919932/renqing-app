@@ -184,7 +184,7 @@ class _DoneListScreenState extends State<DoneListScreen> {
     final picked = await showListenNamesScreen(
       context,
       records: all,
-      done: true,
+      mode: ListenNamesMode.done,
     );
     if (!mounted || picked == null) return;
     final q = picked.name.trim().isEmpty

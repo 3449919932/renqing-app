@@ -638,8 +638,10 @@ void main() {
       expect(speakYuan(50000), '500 元');
       expect(speakYuan(50050), '500 元 5 角');
       expect(speakYuan(50005), '500 元 5 分');
-      expect(speakDueText('张三', 50000), '张三，还差 500 元');
+      expect(speakDueText('张三', 50000), '张三，还差对方 500 元');
       expect(speakDoneText('张三', 80000, 80000), '张三，他给我 800 元，我给他 800 元');
+      expect(speakGiftText('张三', 30000), '张三，还欠我 300 元');
+      expect(speakGiftText('', 50000), '这位亲友，还欠我 500 元');
     });
 
     test('识别文本解析姓名金额日期事由', () {

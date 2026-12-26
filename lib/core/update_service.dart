@@ -3,7 +3,7 @@ import 'dart:convert';
 import 'package:http/http.dart' as http;
 
 /// 当前版本号（发布时与 pubspec.yaml 保持一致）。
-const String kAppVersion = '1.2.0';
+const String kAppVersion = '1.2.1';
 
 class UpdateInfo {
   final String version;

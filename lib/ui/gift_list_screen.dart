@@ -180,11 +180,11 @@ class _GiftListScreenState extends State<GiftListScreen> {
   }
 
   Future<void> _openListenNames() async {
-    final all = AppScope.of(context).doneRecords;
+    final all = AppScope.of(context).giftRecords;
     final picked = await showListenNamesScreen(
       context,
       records: all,
-      done: true,
+      mode: ListenNamesMode.gift,
     );
     if (!mounted || picked == null) return;
     final q = picked.name.trim().isEmpty
@@ -223,9 +223,7 @@ class _GiftCard extends StatelessWidget {
 
   Future<void> _speak(BuildContext context) async {
     try {
-      await NativeBridge.speak(
-        '${record.name}，他给我${fmtYuan(record.moneyIn)}，我给他${fmtYuan(record.moneyBack)}，我多送${fmtYuan(-record.balance)}',
-      );
+      await NativeBridge.speak(speakGiftText(record.name, -record.balance));
     } catch (e) {
       if (context.mounted) {
         showAppSnack(
@@ -358,7 +356,7 @@ class _GiftCard extends StatelessWidget {
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: <Widget>[
                           Text(
-                            '我多送 ${fmtYuan(-record.balance)}',
+                            '还欠我 ${fmtYuan(-record.balance)}',
                             style: const TextStyle(
                               fontSize: 20,
                               fontWeight: FontWeight.w900,
