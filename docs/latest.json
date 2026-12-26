@@ -1,6 +1,6 @@
 {
   "version": "1.2.0",
-  "notes": "人情簿 v1.2.0（构建 #34\n新增：记一笔大按钮、按人查看往来与一键回礼、按年/月/事由统计、回礼提醒、凭证照片、修改历史、批量导入旧账、清单分享、应用内检查更新。",
+  "notes": "人情簿 v1.2.0（构建 #34）\n新增：首页待回礼/已回礼/已送礼三分类、头像与语音布局、语速音高、简单提醒、离线待上传与冲突选择、完整备份恢复、Excel 导出；编辑成员可直接编辑，删除/回收站恢复需管理员审核。",
   "androidUrl": "https://github.com/3449919932/renqing-app/releases/download/v1.2.0/renqing-android-v1.2.0.apk",
   "androidSha256": "9cd55ff04415c5399c5a7ec133edf68c6e32311bbe8c361e6bfa5b71a0a58f63",
   "iosUrl": "https://github.com/3449919932/renqing-app/releases/download/v1.2.0/renqing-ios-v1.2.0.ipa",
