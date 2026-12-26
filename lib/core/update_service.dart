@@ -3,7 +3,7 @@ import 'dart:convert';
 import 'package:http/http.dart' as http;
 
 /// 当前版本号（发布时与 pubspec.yaml 保持一致）。
-const String kAppVersion = '1.2.1';
+const String kAppVersion = '1.3.0';
 
 class UpdateInfo {
   final String version;
@@ -48,8 +48,9 @@ class UpdateService {
   static const String githubLatestApi =
       'https://api.github.com/repos/3449919932/renqing-app/releases/latest';
 
-  /// 默认更新清单：优先用 jsDelivr CDN（国内相对容易访问），再退回 GitHub 原始文件/接口。
+  /// 默认更新清单：优先 Gitee（国内稳定，且不受 CDN 缓存影响），再退回 jsDelivr/GitHub。
   static const List<String> defaultManifestUrls = <String>[
+    'https://gitee.com/dafeiyu_x/renqingpu-updata/raw/master/latest.json',
     'https://cdn.jsdelivr.net/gh/3449919932/renqing-app@main/docs/latest.json',
     'https://raw.githubusercontent.com/3449919932/renqing-app/main/docs/latest.json',
     githubLatestApi,

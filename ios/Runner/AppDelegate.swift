@@ -12,6 +12,7 @@ import Vision
   private let synthesizer = AVSpeechSynthesizer()
   private var ocrResult: FlutterResult?
   private var photoResult: FlutterResult?
+  private var videoResult: FlutterResult?
   private var pickFileResult: FlutterResult?
   private var speechRate: Double = 1.0
   private var speechPitch: Double = 1.0
@@ -84,6 +85,9 @@ import Vision
       case "pickPhoto":
         let source = (args?["source"] as? String) ?? "camera"
         self.pickPhoto(source: source, result: result)
+      case "pickVideo":
+        let source = (args?["source"] as? String) ?? "gallery"
+        self.pickVideo(source: source, result: result)
       case "shareText":
         let text = (args?["text"] as? String) ?? ""
         self.shareText(text, result: result)
@@ -352,6 +356,35 @@ import Vision
     host.present(picker, animated: true)
   }
 
+  private func pickVideo(source: String, result: @escaping FlutterResult) {
+    if videoResult != nil || photoResult != nil || ocrResult != nil {
+      result(FlutterError(code: "BUSY", message: "正在选择照片或视频，请稍候", details: nil))
+      return
+    }
+    let picker = UIImagePickerController()
+    picker.delegate = self
+    picker.allowsEditing = false
+    picker.mediaTypes = ["public.movie"]
+    picker.videoQuality = .typeMedium
+    picker.videoMaximumDuration = 15
+    if source == "camera" {
+      if UIImagePickerController.isSourceTypeAvailable(.camera) {
+        picker.sourceType = .camera
+      } else {
+        result(FlutterError(code: "NO_CAMERA", message: "没有找到可用的相机", details: nil))
+        return
+      }
+    } else {
+      picker.sourceType = .photoLibrary
+    }
+    guard let host = topViewController() else {
+      result(FlutterError(code: "NO_VC", message: "无法打开相机或相册", details: nil))
+      return
+    }
+    videoResult = result
+    host.present(picker, animated: true)
+  }
+
   private func shareText(_ text: String, result: @escaping FlutterResult) {
     guard let host = topViewController() else {
       result(FlutterError(code: "NO_VC", message: "暂时无法打开分享面板", details: nil))
@@ -527,6 +560,11 @@ import Vision
 
   func imagePickerControllerDidCancel(_ picker: UIImagePickerController) {
     picker.dismiss(animated: true)
+    if let pending = videoResult {
+      videoResult = nil
+      pending(nil)
+      return
+    }
     if let pending = photoResult {
       photoResult = nil
       pending(nil)
@@ -543,6 +581,26 @@ import Vision
     let image = info[.originalImage] as? UIImage
     picker.dismiss(animated: true) { [weak self] in
       guard let self = self else { return }
+      if let pending = self.videoResult {
+        self.videoResult = nil
+        guard let url = info[.mediaURL] as? URL else {
+          pending(FlutterError(code: "READ_FAIL", message: "没有选中视频", details: nil))
+          return
+        }
+        let ext = url.pathExtension.isEmpty ? "mp4" : url.pathExtension.lowercased()
+        let out = FileManager.default.temporaryDirectory
+          .appendingPathComponent("album_video_\(Int(Date().timeIntervalSince1970)).\(ext)")
+        do {
+          if FileManager.default.fileExists(atPath: out.path) {
+            try FileManager.default.removeItem(at: out)
+          }
+          try FileManager.default.copyItem(at: url, to: out)
+          pending(out.path)
+        } catch {
+          pending(FlutterError(code: "READ_FAIL", message: "读取视频失败", details: error.localizedDescription))
+        }
+        return
+      }
       if let pending = self.photoResult {
         self.photoResult = nil
         guard let normalized = image.flatMap({ self.resizedImage($0, maxSide: 1000) }),

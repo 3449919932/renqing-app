@@ -3,6 +3,7 @@ import 'package:material_ui/material_ui.dart';
 import '../app_state.dart';
 import '../core/format.dart';
 import '../data/models.dart';
+import 'album_screen.dart';
 import 'done_list_screen.dart';
 import 'due_list_screen.dart';
 import 'edit_screen.dart';
@@ -498,6 +499,11 @@ class _HomeScreenState extends State<HomeScreen> {
                       onTap: () =>
                           _closeDrawerAndPush(const EditScreen(isNew: true)),
                     ),
+                  _DrawerItem(
+                    icon: Icons.photo_library_outlined,
+                    label: '家庭相册',
+                    onTap: () => _closeDrawerAndPush(const AlbumScreen()),
+                  ),
                   _DrawerItem(
                     icon: Icons.people_alt_outlined,
                     label: '按人查看往来',

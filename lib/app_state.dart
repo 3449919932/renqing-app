@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
+import 'dart:typed_data';
 
 import 'package:flutter/foundation.dart';
 
@@ -12,6 +13,7 @@ import 'core/format.dart';
 import 'data/local_store.dart';
 import 'data/models.dart';
 import 'domain/ledger.dart';
+import 'sync/album_service.dart';
 import 'sync/gitee_client.dart';
 import 'sync/sync_service.dart';
 
@@ -98,6 +100,20 @@ class AppState extends ChangeNotifier {
   UpdateInfo? availableUpdate;
   bool checkingUpdate = false;
   String? updateError;
+
+  // ---------- 家庭相册（照片/短视频存数据仓库 Release 附件） ----------
+  AlbumSettings albumSettings = const AlbumSettings();
+  List<AlbumItem> albumItems = <AlbumItem>[];
+  int albumTotalBytes = 0;
+  String albumCurrentLogin = '';
+  bool albumLoading = false;
+  bool albumWorking = false;
+  String? albumError;
+
+  // ---------- 成员管理（管理员在 App 内切换编辑者/只读） ----------
+  List<GiteeMember> members = <GiteeMember>[];
+  bool membersLoading = false;
+  String? membersError;
 
   AppState(this.store);
 
@@ -345,6 +361,324 @@ class AppState extends ChangeNotifier {
       notifyListeners();
     }
     return found;
+  }
+
+  // ---------- 家庭相册 ----------
+  Future<T> _withAlbum<T>(
+    Future<T> Function(GiteeClient client, AlbumService album) run,
+  ) async {
+    final cfg = config;
+    if (cfg == null || token.isEmpty) {
+      throw GiteeApiException('尚未配置 Gitee 仓库或令牌');
+    }
+    final client = GiteeClient(owner: cfg.owner, repo: cfg.repo, token: token);
+    try {
+      final branch = await _resolveMainBranch(client);
+      final album = AlbumService(client: client, branch: branch);
+      return await run(client, album);
+    } finally {
+      client.close();
+    }
+  }
+
+  void _applyAlbumSnapshot(AlbumSnapshot snap) {
+    albumSettings = snap.settings;
+    albumItems = snap.items;
+    albumTotalBytes = snap.totalBytes;
+    albumCurrentLogin = snap.currentLogin;
+  }
+
+  Future<AlbumSnapshot> _loadAlbumSnapshot(
+    AlbumService album, {
+    required bool createRelease,
+    required bool autoClean,
+  }) async {
+    final canEdit = role != AppRole.viewer;
+    final rel = await album.ensureRelease(
+      createIfMissing: createRelease && canEdit,
+    );
+    final settings = await album.loadSettings();
+    var items = rel.id > 0 ? await album.listItems(rel.id) : <AlbumItem>[];
+    final login = await album.currentLogin();
+    var cleaned = 0;
+    if (autoClean && canEdit && rel.id > 0 && settings.autoCleanup) {
+      try {
+        cleaned = await album.cleanup(
+          releaseId: rel.id,
+          settings: settings,
+          items: items,
+          now: DateTime.now(),
+        );
+        if (cleaned > 0) items = await album.listItems(rel.id);
+      } catch (_) {
+        // 没有删除权限或网络波动时不阻塞相册浏览。
+      }
+    }
+    return AlbumSnapshot(
+      settings: settings,
+      items: items,
+      totalBytes: album.totalBytesOf(items),
+      currentLogin: login,
+      cleanedCount: cleaned,
+    );
+  }
+
+  Future<void> loadAlbum() async {
+    if (albumLoading) return;
+    albumLoading = true;
+    albumError = null;
+    notifyListeners();
+    try {
+      final snap = await _withAlbum(
+        (client, album) => _loadAlbumSnapshot(
+          album,
+          createRelease: true,
+          autoClean: true,
+        ),
+      );
+      _applyAlbumSnapshot(snap);
+    } catch (e) {
+      albumError = _errText(e);
+    } finally {
+      albumLoading = false;
+      notifyListeners();
+    }
+  }
+
+  Future<String?> uploadAlbumPhoto(Uint8List bytes) =>
+      _uploadAlbumBytes(bytes, isVideo: false, ext: 'jpg');
+
+  Future<String?> uploadAlbumVideo(Uint8List bytes, String ext) =>
+      _uploadAlbumBytes(bytes, isVideo: true, ext: ext);
+
+  Future<String?> _uploadAlbumBytes(
+    Uint8List bytes, {
+    required bool isVideo,
+    required String ext,
+  }) async {
+    if (role == AppRole.viewer) return '只读成员只能查看相册，不能上传';
+    if (bytes.isEmpty) return '没有读取到照片或视频内容';
+    albumWorking = true;
+    albumError = null;
+    notifyListeners();
+    try {
+      final snap = await _withAlbum((client, album) async {
+        final rel = await album.ensureRelease();
+        final settings = await album.loadSettings();
+        var items = await album.listItems(rel.id);
+        final login = await album.currentLogin();
+        var total = album.totalBytesOf(items);
+        const mb = 1024 * 1024;
+        if (isVideo && bytes.length > settings.maxVideoMb * mb) {
+          throw GiteeApiException(
+            '视频太大：${(bytes.length / mb).toStringAsFixed(1)} MB，单个视频上限是 ${settings.maxVideoMb} MB，请剪短一点再上传',
+          );
+        }
+        if (total + bytes.length > settings.maxTotalMb * mb &&
+            settings.autoCleanup) {
+          try {
+            final cleaned = await album.cleanup(
+              releaseId: rel.id,
+              settings: settings,
+              items: items,
+              now: DateTime.now(),
+            );
+            if (cleaned > 0) {
+              items = await album.listItems(rel.id);
+              total = album.totalBytesOf(items);
+            }
+          } catch (_) {}
+        }
+        if (total + bytes.length > settings.maxTotalMb * mb) {
+          throw GiteeApiException(
+            '相册空间不足：已用 ${(total / mb).toStringAsFixed(1)} MB，上限 ${settings.maxTotalMb} MB，请先删除旧照片/视频或让管理员调整上限',
+          );
+        }
+        await album.upload(
+          releaseId: rel.id,
+          isVideo: isVideo,
+          ext: ext,
+          bytes: bytes,
+        );
+        final after = await album.listItems(rel.id);
+        return AlbumSnapshot(
+          settings: settings,
+          items: after,
+          totalBytes: album.totalBytesOf(after),
+          currentLogin: login,
+        );
+      });
+      _applyAlbumSnapshot(snap);
+      return null;
+    } catch (e) {
+      return _errText(e);
+    } finally {
+      albumWorking = false;
+      notifyListeners();
+    }
+  }
+
+  /// 下载相册里某个照片/视频的原文件。
+  Future<Uint8List> downloadAlbumItem(AlbumItem item) async {
+    return _withAlbum((client, album) async {
+      final rel = await album.ensureRelease(createIfMissing: false);
+      if (rel.id <= 0) throw GiteeApiException('相册还不存在');
+      return client.downloadReleaseAttachment(rel.id, item.id);
+    });
+  }
+
+  Future<String?> deleteAlbumItem(AlbumItem item) async {
+    final r = role;
+    if (r == AppRole.viewer) return '只读成员只能查看，不能删除';
+    albumWorking = true;
+    albumError = null;
+    notifyListeners();
+    try {
+      final snap = await _withAlbum((client, album) async {
+        final login = await album.currentLogin();
+        if (!album.canDelete(item, role: r, currentLogin: login)) {
+          throw GiteeApiException('只能删除自己上传的照片或视频，其他人的需要管理员删除');
+        }
+        final rel = await album.ensureRelease(createIfMissing: false);
+        if (rel.id <= 0) throw GiteeApiException('相册还不存在');
+        await client.deleteReleaseAttachment(rel.id, item.id);
+        final settings = await album.loadSettings();
+        final after = await album.listItems(rel.id);
+        return AlbumSnapshot(
+          settings: settings,
+          items: after,
+          totalBytes: album.totalBytesOf(after),
+          currentLogin: login,
+        );
+      });
+      _applyAlbumSnapshot(snap);
+      return null;
+    } catch (e) {
+      return _errText(e);
+    } finally {
+      albumWorking = false;
+      notifyListeners();
+    }
+  }
+
+  Future<String?> saveAlbumSettings(AlbumSettings settings) async {
+    if (role != AppRole.admin) return '只有管理员可以修改相册容量和清理规则';
+    albumWorking = true;
+    albumError = null;
+    notifyListeners();
+    try {
+      await _withAlbum((client, album) => album.saveSettings(settings));
+      albumSettings = settings;
+      return null;
+    } catch (e) {
+      return _errText(e);
+    } finally {
+      albumWorking = false;
+      notifyListeners();
+    }
+  }
+
+  /// 立即清理过期内容。返回给用户看的结果文字。
+  Future<String> cleanupAlbum({bool manual = true}) async {
+    if (role == AppRole.viewer) return '只读成员不能清理相册';
+    albumWorking = true;
+    albumError = null;
+    notifyListeners();
+    try {
+      final result = await _withAlbum((client, album) async {
+        final rel = await album.ensureRelease(createIfMissing: false);
+        if (rel.id <= 0) return <String, dynamic>{'deleted': 0, 'snap': null};
+        final settings = await album.loadSettings();
+        final items = await album.listItems(rel.id);
+        final login = await album.currentLogin();
+        final deleted = await album.cleanup(
+          releaseId: rel.id,
+          settings: settings,
+          items: items,
+          now: DateTime.now(),
+          manual: manual,
+        );
+        final after = deleted > 0 ? await album.listItems(rel.id) : items;
+        return <String, dynamic>{
+          'deleted': deleted,
+          'snap': AlbumSnapshot(
+            settings: settings,
+            items: after,
+            totalBytes: album.totalBytesOf(after),
+            currentLogin: login,
+          ),
+        };
+      });
+      final snap = result['snap'];
+      if (snap is AlbumSnapshot) _applyAlbumSnapshot(snap);
+      final n = (result['deleted'] as num?)?.toInt() ?? 0;
+      return n == 0 ? '没有需要清理的内容' : '已清理 $n 条旧内容';
+    } catch (e) {
+      albumError = _errText(e);
+      return albumError!;
+    } finally {
+      albumWorking = false;
+      notifyListeners();
+    }
+  }
+
+  // ---------- 成员管理（管理员在 App 里切换编辑者/只读） ----------
+  Future<void> loadMembers() async {
+    if (role != AppRole.admin) {
+      membersError = '只有管理员可以管理成员';
+      notifyListeners();
+      return;
+    }
+    membersLoading = true;
+    membersError = null;
+    notifyListeners();
+    GiteeClient? client;
+    try {
+      final cfg = config;
+      if (cfg == null || token.isEmpty) {
+        throw GiteeApiException('尚未配置 Gitee 仓库或令牌');
+      }
+      client = GiteeClient(owner: cfg.owner, repo: cfg.repo, token: token);
+      members = await client.listCollaborators();
+    } catch (e) {
+      membersError = _errText(e);
+    } finally {
+      client?.close();
+      membersLoading = false;
+      notifyListeners();
+    }
+  }
+
+  Future<String?> setMemberPermission(
+    GiteeMember member, {
+    required bool editor,
+  }) async {
+    if (role != AppRole.admin) return '只有管理员可以修改成员权限';
+    if (member.canAdmin) return '仓库管理员不能在 App 里改成只读';
+    membersLoading = true;
+    membersError = null;
+    notifyListeners();
+    GiteeClient? client;
+    try {
+      final cfg = config;
+      if (cfg == null || token.isEmpty) {
+        throw GiteeApiException('尚未配置 Gitee 仓库或令牌');
+      }
+      client = GiteeClient(owner: cfg.owner, repo: cfg.repo, token: token);
+      await client.updateCollaboratorPermission(
+        member.login,
+        editor ? 'push' : 'pull',
+      );
+      members = await client.listCollaborators();
+      return null;
+    } catch (e) {
+      membersError = _errText(e);
+      return membersError;
+    } finally {
+      client?.close();
+      membersLoading = false;
+      notifyListeners();
+    }
   }
 
   String _errText(Object e) {

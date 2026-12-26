@@ -131,6 +131,19 @@ class NativeBridge {
     }
   }
 
+  /// source: 'camera' 拍短视频，'gallery' 从相册选择。返回本地视频文件路径；取消返回 null。
+  static Future<String?> pickVideo({String source = 'gallery'}) async {
+    try {
+      return await _channel.invokeMethod<String>('pickVideo', <String, dynamic>{
+        'source': source,
+      });
+    } on PlatformException catch (e) {
+      throw Exception(e.message ?? '选择视频失败');
+    } on MissingPluginException {
+      throw Exception('当前设备不支持选择视频');
+    }
+  }
+
   // ---------- 分享 ----------
   static Future<void> shareText(String text, {String? subject}) async {
     try {

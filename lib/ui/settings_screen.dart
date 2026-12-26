@@ -5,6 +5,8 @@ import '../core/crypto.dart';
 import '../core/native_bridge.dart';
 import '../core/update_service.dart';
 import '../data/models.dart';
+import 'album_screen.dart';
+import 'members_screen.dart';
 import 'theme.dart';
 import 'update_dialog.dart';
 import 'widgets.dart';
@@ -441,6 +443,41 @@ class _SettingsScreenState extends State<SettingsScreen> {
                         _InfoRow(label: '正式分支', value: branch),
                         _InfoRow(label: '同步密钥指纹', value: fp),
                         _InfoRow(label: '软件版本', value: kAppVersion, last: true),
+                      ],
+                    ),
+                  ),
+
+                  const _SectionLabel('家庭共享'),
+                  AppCard(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 6,
+                      vertical: 4,
+                    ),
+                    child: Column(
+                      children: <Widget>[
+                        _Tile(
+                          icon: Icons.photo_library_outlined,
+                          title: '家庭相册',
+                          subtitle: role == AppRole.viewer
+                              ? '查看全家共享的照片和短视频（只读）'
+                              : '上传照片/短视频，设置容量上限和自动清理',
+                          onTap: () => Navigator.of(context).push(
+                            MaterialPageRoute<void>(
+                              builder: (_) => const AlbumScreen(),
+                            ),
+                          ),
+                        ),
+                        if (role == AppRole.admin)
+                          _Tile(
+                            icon: Icons.manage_accounts_outlined,
+                            title: '成员管理',
+                            subtitle: '直接切换编辑者 / 只读，不用去 Gitee 网页',
+                            onTap: () => Navigator.of(context).push(
+                              MaterialPageRoute<void>(
+                                builder: (_) => const MembersScreen(),
+                              ),
+                            ),
+                          ),
                       ],
                     ),
                   ),

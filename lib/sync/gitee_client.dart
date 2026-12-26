@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
+import 'dart:typed_data';
 
 import 'package:http/http.dart' as http;
 
@@ -43,6 +44,103 @@ class GiteeFile {
     final clean = content.replaceAll(RegExp(r'\s+'), '');
     return utf8.decode(base64Decode(clean));
   }
+}
+
+/// 仓库成员（用于管理员在 App 内切换编辑者/只读）。
+class GiteeMember {
+  final String login;
+  final String name;
+  final String avatarUrl;
+  final bool canPull;
+  final bool canPush;
+  final bool canAdmin;
+
+  const GiteeMember({
+    required this.login,
+    this.name = '',
+    this.avatarUrl = '',
+    this.canPull = true,
+    this.canPush = false,
+    this.canAdmin = false,
+  });
+
+  String get permission => canAdmin ? 'admin' : (canPush ? 'push' : 'pull');
+
+  String get permissionLabel {
+    if (canAdmin) return '管理员';
+    if (canPush) return '编辑者';
+    return '只读';
+  }
+
+  factory GiteeMember.fromJson(Map<String, dynamic> j) {
+    final perms = j['permissions'];
+    bool flag(String key) {
+      if (perms is Map && perms[key] is bool) return perms[key] == true;
+      return false;
+    }
+
+    final permStr = (j['permission'] ?? '').toString();
+    final canAdmin = flag('admin') || permStr == 'admin';
+    final canPush = flag('push') || canAdmin || permStr == 'push';
+    final canPull = flag('pull') || canPush || permStr == 'pull';
+    return GiteeMember(
+      login: (j['login'] ?? '').toString(),
+      name: (j['name'] ?? '').toString(),
+      avatarUrl: (j['avatar_url'] ?? '').toString(),
+      canPull: canPull,
+      canPush: canPush,
+      canAdmin: canAdmin,
+    );
+  }
+}
+
+/// Release 附件（家庭相册里的照片/视频）。
+class GiteeAttachment {
+  final int id;
+  final String name;
+  final int size;
+  final String uploaderLogin;
+  final String browserDownloadUrl;
+
+  const GiteeAttachment({
+    required this.id,
+    required this.name,
+    required this.size,
+    this.uploaderLogin = '',
+    this.browserDownloadUrl = '',
+  });
+
+  factory GiteeAttachment.fromJson(Map<String, dynamic> j) {
+    final uploader = j['uploader'];
+    return GiteeAttachment(
+      id: (j['id'] is num)
+          ? (j['id'] as num).toInt()
+          : int.tryParse('${j['id']}') ?? 0,
+      name: (j['name'] ?? '').toString(),
+      size: (j['size'] is num)
+          ? (j['size'] as num).toInt()
+          : int.tryParse('${j['size']}') ?? 0,
+      uploaderLogin: uploader is Map
+          ? (uploader['login'] ?? '').toString()
+          : '',
+      browserDownloadUrl: (j['browser_download_url'] ?? '').toString(),
+    );
+  }
+}
+
+class GiteeReleaseInfo {
+  final int id;
+  final String tagName;
+
+  const GiteeReleaseInfo({required this.id, required this.tagName});
+
+  factory GiteeReleaseInfo.fromJson(Map<String, dynamic> j) =>
+      GiteeReleaseInfo(
+        id: (j['id'] is num)
+            ? (j['id'] as num).toInt()
+            : int.tryParse('${j['id']}') ?? 0,
+        tagName: (j['tag_name'] ?? '').toString(),
+      );
 }
 
 /// Gitee OpenAPI v5：仓库文件读写（Contents API）。
@@ -446,5 +544,258 @@ class GiteeClient {
       );
     }
     _fail(resp.statusCode, utf8.decode(resp.bodyBytes, allowMalformed: true));
+  }
+
+  // ---------- 仓库成员（管理员在 App 内切换编辑者/只读） ----------
+
+  Future<List<GiteeMember>> listCollaborators() async {
+    final uri = Uri.https(
+      host,
+      '/api/v5/repos/${Uri.encodeComponent(owner)}/${Uri.encodeComponent(repo)}/collaborators',
+      <String, String>{'access_token': token, 'per_page': '100'},
+    );
+    final resp = await _send(() => _http.get(uri));
+    if (resp.statusCode != 200) {
+      _fail(
+        resp.statusCode,
+        utf8.decode(resp.bodyBytes, allowMalformed: true),
+        hint: '读取仓库成员失败：请确认当前账号是仓库管理员',
+      );
+    }
+    final obj = jsonDecode(utf8.decode(resp.bodyBytes));
+    final out = <GiteeMember>[];
+    if (obj is List) {
+      for (final item in obj) {
+        if (item is Map) {
+          final m = GiteeMember.fromJson(item.cast<String, dynamic>());
+          if (m.login.isNotEmpty) out.add(m);
+        }
+      }
+    }
+    out.sort((a, b) {
+      if (a.canAdmin != b.canAdmin) return a.canAdmin ? -1 : 1;
+      return a.login.toLowerCase().compareTo(b.login.toLowerCase());
+    });
+    return out;
+  }
+
+  /// permission: pull（只读）或 push（编辑者）。
+  Future<GiteeMember> updateCollaboratorPermission(
+    String username,
+    String permission,
+  ) async {
+    final uri = Uri.https(
+      host,
+      '/api/v5/repos/${Uri.encodeComponent(owner)}/${Uri.encodeComponent(repo)}/collaborators/${Uri.encodeComponent(username)}',
+      <String, String>{
+        'access_token': token,
+        'permission': permission,
+      },
+    );
+    final resp = await _send(
+      () => _http.put(
+        uri,
+        headers: const <String, String>{
+          'Content-Type': 'application/json; charset=utf-8',
+        },
+        body: jsonEncode(<String, dynamic>{'permission': permission}),
+      ),
+    );
+    if (resp.statusCode != 200 && resp.statusCode != 201) {
+      _fail(
+        resp.statusCode,
+        utf8.decode(resp.bodyBytes, allowMalformed: true),
+        hint: '修改成员权限失败：请确认当前账号是仓库管理员，且对方已是仓库成员',
+      );
+    }
+    try {
+      final obj = jsonDecode(utf8.decode(resp.bodyBytes));
+      if (obj is Map) return GiteeMember.fromJson(obj.cast<String, dynamic>());
+    } catch (_) {}
+    return GiteeMember(
+      login: username,
+      canPush: permission == 'push',
+      canAdmin: permission == 'admin',
+    );
+  }
+
+  // ---------- Release 附件（家庭相册） ----------
+
+  Future<GiteeReleaseInfo?> getReleaseByTag(String tag) async {
+    final uri = Uri.https(
+      host,
+      '/api/v5/repos/${Uri.encodeComponent(owner)}/${Uri.encodeComponent(repo)}/releases/tags/${Uri.encodeComponent(tag)}',
+      <String, String>{'access_token': token},
+    );
+    final resp = await _send(() => _http.get(uri));
+    if (resp.statusCode == 404) return null;
+    if (resp.statusCode != 200) {
+      _fail(resp.statusCode, utf8.decode(resp.bodyBytes, allowMalformed: true));
+    }
+    final obj = jsonDecode(utf8.decode(resp.bodyBytes));
+    if (obj is! Map) throw GiteeApiException('Gitee Release 返回格式异常');
+    return GiteeReleaseInfo.fromJson(obj.cast<String, dynamic>());
+  }
+
+  Future<GiteeReleaseInfo> createRelease({
+    required String tag,
+    required String name,
+    required String body,
+    required String branch,
+  }) async {
+    final uri = Uri.https(
+      host,
+      '/api/v5/repos/${Uri.encodeComponent(owner)}/${Uri.encodeComponent(repo)}/releases',
+      <String, String>{'access_token': token},
+    );
+    final resp = await _send(
+      () => _http.post(
+        uri,
+        headers: const <String, String>{
+          'Content-Type': 'application/json; charset=utf-8',
+        },
+        body: jsonEncode(<String, dynamic>{
+          'tag_name': tag,
+          'name': name,
+          'body': body,
+          'prerelease': true,
+          'target_commitish': branch,
+        }),
+      ),
+    );
+    if (resp.statusCode == 200 || resp.statusCode == 201) {
+      final obj = jsonDecode(utf8.decode(resp.bodyBytes));
+      if (obj is Map) {
+        return GiteeReleaseInfo.fromJson(obj.cast<String, dynamic>());
+      }
+    }
+    // 可能并发创建或 tag 已存在：再按 tag 查一次。
+    final existing = await getReleaseByTag(tag);
+    if (existing != null) return existing;
+    _fail(
+      resp.statusCode,
+      utf8.decode(resp.bodyBytes, allowMalformed: true),
+      hint: '创建相册 Release 失败',
+    );
+  }
+
+  Future<List<GiteeAttachment>> listReleaseAttachments(int releaseId) async {
+    final out = <GiteeAttachment>[];
+    for (var page = 1; page <= 20; page++) {
+      final uri = Uri.https(
+        host,
+        '/api/v5/repos/${Uri.encodeComponent(owner)}/${Uri.encodeComponent(repo)}/releases/$releaseId/attach_files',
+        <String, String>{
+          'access_token': token,
+          'per_page': '100',
+          'page': '$page',
+        },
+      );
+      final resp = await _send(() => _http.get(uri));
+      if (resp.statusCode == 404) return out;
+      if (resp.statusCode != 200) {
+        _fail(
+          resp.statusCode,
+          utf8.decode(resp.bodyBytes, allowMalformed: true),
+          hint: '读取相册附件失败',
+        );
+      }
+      final obj = jsonDecode(utf8.decode(resp.bodyBytes));
+      if (obj is! List || obj.isEmpty) break;
+      for (final item in obj) {
+        if (item is Map) {
+          out.add(GiteeAttachment.fromJson(item.cast<String, dynamic>()));
+        }
+      }
+      if (obj.length < 100) break;
+    }
+    return out;
+  }
+
+  Future<GiteeAttachment> uploadReleaseAttachment(
+    int releaseId,
+    String fileName,
+    Uint8List bytes,
+  ) async {
+    final uri = Uri.https(
+      host,
+      '/api/v5/repos/${Uri.encodeComponent(owner)}/${Uri.encodeComponent(repo)}/releases/$releaseId/attach_files',
+      const <String, String>{},
+    );
+    try {
+      final req = http.MultipartRequest('POST', uri)
+        ..fields['access_token'] = token
+        ..files.add(http.MultipartFile.fromBytes('file', bytes, filename: fileName));
+      final streamed = await _http.send(req).timeout(const Duration(seconds: 180));
+      final resp = await http.Response.fromStream(streamed);
+      if (resp.statusCode != 200 && resp.statusCode != 201) {
+        _fail(
+          resp.statusCode,
+          utf8.decode(resp.bodyBytes, allowMalformed: true),
+          hint: '上传相册附件失败',
+        );
+      }
+      final obj = jsonDecode(utf8.decode(resp.bodyBytes));
+      if (obj is Map) {
+        final att = GiteeAttachment.fromJson(obj.cast<String, dynamic>());
+        if (att.id > 0 && att.name.isNotEmpty) return att;
+      }
+      throw GiteeApiException('上传成功但返回的附件信息不完整');
+    } on TimeoutException {
+      throw GiteeApiException('上传超时，请检查网络后重试');
+    } on SocketException catch (e) {
+      throw GiteeApiException('网络连接失败：${e.message}');
+    } on http.ClientException catch (e) {
+      throw GiteeApiException('网络请求失败：${e.message}');
+    }
+  }
+
+  Future<Uint8List> downloadReleaseAttachment(
+    int releaseId,
+    int attachmentId,
+  ) async {
+    final uri = Uri.https(
+      host,
+      '/api/v5/repos/${Uri.encodeComponent(owner)}/${Uri.encodeComponent(repo)}/releases/$releaseId/attach_files/$attachmentId/download',
+      <String, String>{'access_token': token},
+    );
+    try {
+      final resp = await _http
+          .get(uri)
+          .timeout(const Duration(seconds: 180));
+      if (resp.statusCode != 200) {
+        _fail(
+          resp.statusCode,
+          utf8.decode(resp.bodyBytes, allowMalformed: true),
+          hint: '下载相册文件失败',
+        );
+      }
+      return resp.bodyBytes;
+    } on TimeoutException {
+      throw GiteeApiException('下载超时，请检查网络后重试');
+    } on SocketException catch (e) {
+      throw GiteeApiException('网络连接失败：${e.message}');
+    } on http.ClientException catch (e) {
+      throw GiteeApiException('网络请求失败：${e.message}');
+    }
+  }
+
+  Future<void> deleteReleaseAttachment(
+    int releaseId,
+    int attachmentId,
+  ) async {
+    final uri = Uri.https(
+      host,
+      '/api/v5/repos/${Uri.encodeComponent(owner)}/${Uri.encodeComponent(repo)}/releases/$releaseId/attach_files/$attachmentId',
+      <String, String>{'access_token': token},
+    );
+    final resp = await _send(() => _http.delete(uri));
+    if (resp.statusCode != 200 && resp.statusCode != 204) {
+      _fail(
+        resp.statusCode,
+        utf8.decode(resp.bodyBytes, allowMalformed: true),
+        hint: '删除相册文件失败',
+      );
+    }
   }
 }

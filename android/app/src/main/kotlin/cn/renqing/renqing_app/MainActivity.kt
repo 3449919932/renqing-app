@@ -49,9 +49,12 @@ class MainActivity : FlutterActivity() {
     private val reqPhotoCamera = 1004
     private val reqPhotoGallery = 1005
     private val reqPickFile = 1006
+    private val reqVideoCamera = 1007
+    private val reqVideoGallery = 1008
     private val reqNotifPerm = 2001
     private var pendingPickResult: MethodChannel.Result? = null
     private var pendingPhotoResult: MethodChannel.Result? = null
+    private var pendingVideoResult: MethodChannel.Result? = null
     private var photoCameraFile: File? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -178,6 +181,10 @@ class MainActivity : FlutterActivity() {
                     val source = call.argument<String>("source") ?: "camera"
                     startPickPhoto(source, result)
                 }
+                "pickVideo" -> {
+                    val source = call.argument<String>("source") ?: "gallery"
+                    startPickVideo(source, result)
+                }
                 "shareText" -> {
                     val text = call.argument<String>("text") ?: ""
                     val subject = call.argument<String>("subject") ?: "人情簿"
@@ -291,6 +298,35 @@ class MainActivity : FlutterActivity() {
             startActivityForResult(intent, req)
         } catch (e: Exception) {
             pendingPhotoResult = null
+            result.error("NO_APP", "没有找到可用的相机或相册应用", e.message)
+        }
+    }
+
+    private fun startPickVideo(source: String, result: MethodChannel.Result) {
+        if (pendingVideoResult != null) {
+            result.error("BUSY", "正在选择视频，请稍候", null)
+            return
+        }
+        pendingVideoResult = result
+        val intent: Intent
+        val req: Int
+        if (source == "gallery") {
+            intent = Intent(Intent.ACTION_GET_CONTENT).apply {
+                type = "video/*"
+                addCategory(Intent.CATEGORY_OPENABLE)
+            }
+            req = reqVideoGallery
+        } else {
+            intent = Intent(MediaStore.ACTION_VIDEO_CAPTURE).apply {
+                putExtra(MediaStore.EXTRA_VIDEO_QUALITY, 0)
+                putExtra(MediaStore.EXTRA_DURATION_LIMIT, 15)
+            }
+            req = reqVideoCamera
+        }
+        try {
+            startActivityForResult(intent, req)
+        } catch (e: Exception) {
+            pendingVideoResult = null
             result.error("NO_APP", "没有找到可用的相机或相册应用", e.message)
         }
     }
@@ -569,6 +605,42 @@ class MainActivity : FlutterActivity() {
             } catch (e: Exception) {
                 result.error("COMPRESS_FAIL", "处理照片失败：${e.message}", null)
             }
+            return
+        }
+        if (requestCode == reqVideoCamera || requestCode == reqVideoGallery) {
+            val result = pendingVideoResult ?: return
+            pendingVideoResult = null
+            if (resultCode != RESULT_OK) {
+                result.success(null)
+                return
+            }
+            val uri = data?.data
+            if (uri == null) {
+                result.error("READ_FAIL", "没有选中视频", null)
+                return
+            }
+            val mime = contentResolver.getType(uri) ?: "video/mp4"
+            val ext = when {
+                mime.contains("quicktime") -> "mov"
+                mime.contains("3gpp") -> "3gp"
+                mime.contains("mp4") -> "mp4"
+                else -> "mp4"
+            }
+            Thread {
+                try {
+                    val dir = File(cacheDir, "album")
+                    if (!dir.exists()) dir.mkdirs()
+                    val out = File(dir, "pick_video_${System.currentTimeMillis()}.$ext")
+                    contentResolver.openInputStream(uri)?.use { input ->
+                        out.outputStream().use { output -> input.copyTo(output) }
+                    } ?: throw Exception("无法打开视频文件")
+                    runOnUiThread { result.success(out.absolutePath) }
+                } catch (e: Exception) {
+                    runOnUiThread {
+                        result.error("READ_FAIL", "读取视频失败：${e.message}", e.message)
+                    }
+                }
+            }.start()
             return
         }
         if (requestCode == reqPickFile) {
