@@ -49,7 +49,22 @@ jobs:
       - run: flutter analyze --no-fatal-infos
       - run: flutter test
       - name: Build iOS (release, no codesign)
-        run: flutter build ios --release --no-codesign
+        run: |
+          set -o pipefail
+          flutter build ios --release --no-codesign 2>&1 | tee /tmp/ios_build.log
+      - name: Save iOS failure log
+        if: failure()
+        run: |
+          set -euo pipefail
+          if [ -f /tmp/ios_build.log ]; then
+            tail -500 /tmp/ios_build.log > ios_build_error.log
+            git config user.name "github-actions[bot]"
+            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+            git checkout -B debug-ios-log
+            git add -f ios_build_error.log
+            git commit -m "debug: ios build failure log" || true
+            git push -f origin debug-ios-log
+          fi
       - name: Ad-hoc sign and package IPA
         env:
           APP_VERSION: ${{ needs.meta.outputs.version }}
