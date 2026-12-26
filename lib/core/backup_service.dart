@@ -42,7 +42,6 @@ BackupInfo parseBackupJson(String text) {
   }
   if (obj is! Map) throw const FormatException('文件内容不是有效的人情簿备份');
   final map = obj.cast<String, dynamic>();
-  final app = (map['app'] ?? '').toString();
   final dataRaw = map['data'] is Map
       ? (map['data'] as Map).cast<String, dynamic>()
       : map;
