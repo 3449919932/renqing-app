@@ -4,6 +4,8 @@
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED"/>
     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES"/>
     <application
+        android:allowBackup="false"
+        android:fullBackupContent="false"
         android:label="人情簿"
         android:name="${applicationName}"
         android:icon="@mipmap/ic_launcher">
@@ -73,6 +75,13 @@
         <intent>
             <action android:name="android.intent.action.GET_CONTENT"/>
             <data android:mimeType="image/*"/>
+        </intent>
+        <intent>
+            <action android:name="android.media.action.VIDEO_CAPTURE"/>
+        </intent>
+        <intent>
+            <action android:name="android.intent.action.GET_CONTENT"/>
+            <data android:mimeType="video/*"/>
         </intent>
         <intent>
             <action android:name="android.intent.action.TTS_SERVICE"/>

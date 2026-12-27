@@ -4,6 +4,8 @@ import 'package:flutter/foundation.dart'
     show TargetPlatform, defaultTargetPlatform;
 import 'package:flutter/services.dart';
 
+import 'update_service.dart';
+
 /// 与 iOS/Android 原生能力通信：系统语音朗读、拍照/相册文字识别。
 /// 不联网，不上传照片或文字。
 class NativeBridge {
@@ -218,6 +220,9 @@ class NativeBridge {
     String fileName = 'renqing-update.apk',
     void Function(int received, int total)? onProgress,
   }) async {
+    if (!UpdateService.isAllowedUrl(url)) {
+      throw Exception('更新地址不在受信任列表中，已拒绝下载');
+    }
     if (onProgress != null) {
       _downloadProgressChannel.setMethodCallHandler((call) async {
         if (call.method != 'progress') return;
@@ -251,6 +256,9 @@ class NativeBridge {
     required String ipaUrl,
     String pageUrl = '',
   }) async {
+    if (!UpdateService.isAllowedUrl(ipaUrl)) {
+      throw Exception('更新地址不在受信任列表中，已拒绝打开');
+    }
     try {
       final r = await _channel.invokeMethod<String>(
         'installIosUpdate',

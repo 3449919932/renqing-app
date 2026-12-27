@@ -1,10 +1,12 @@
 import 'dart:convert';
 import 'dart:io';
+import 'dart:typed_data';
 
 import 'package:material_ui/material_ui.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:video_player/video_player.dart';
 
+import '../core/format.dart';
 import '../core/native_bridge.dart';
 import '../data/models.dart';
 import '../sync/album_service.dart';
@@ -92,18 +94,104 @@ class _AlbumScreenState extends State<AlbumScreen> {
     }
   }
 
+  Future<void> _pruneCache(
+    Directory dir, {
+    required int maxBytes,
+    int keepDays = 30,
+  }) async {
+    try {
+      if (!await dir.exists()) return;
+      final files = <File>[];
+      await for (final e in dir.list()) {
+        if (e is File) files.add(e);
+      }
+      files.sort(
+        (a, b) => b.statSync().modified.compareTo(a.statSync().modified),
+      );
+      final cutoff = DateTime.now().subtract(Duration(days: keepDays));
+      var total = 0;
+      for (final f in files) {
+        final st = f.statSync();
+        final size = st.size.toInt();
+        total += size;
+        if (total > maxBytes || st.modified.isBefore(cutoff)) {
+          try {
+            await f.delete();
+            total -= size;
+          } catch (_) {}
+        }
+      }
+    } catch (_) {}
+  }
+
+  Future<File> _cachedFile({
+    required Directory dir,
+    required String fileName,
+    required int expectedSize,
+    required Future<Uint8List> Function() download,
+    required int maxBytes,
+  }) async {
+    if (!await dir.exists()) await dir.create(recursive: true);
+    final f = File('${dir.path}/$fileName');
+    if (await f.exists() && expectedSize > 0 && await f.length() == expectedSize) {
+      return f;
+    }
+    final bytes = await download();
+    await f.writeAsBytes(bytes, flush: true);
+    await _pruneCache(dir, maxBytes: maxBytes);
+    return f;
+  }
+
+  Future<File> _thumbFile(AlbumItem item) async {
+    final app = AppScope.of(context);
+    final base = await getTemporaryDirectory();
+    final dir = Directory('${base.path}/album_thumbs');
+    final label = item.thumbAttachment != null
+        ? '${item.thumbId}_${item.name}.thumb'
+        : '${item.id}_${item.name}';
+    return _cachedFile(
+      dir: dir,
+      fileName: label,
+      expectedSize: item.thumbAttachment?.size ?? item.size,
+      download: () async {
+        final thumb = await app.downloadAlbumThumb(item);
+        if (thumb != null) return thumb;
+        return app.downloadAlbumItem(item);
+      },
+      maxBytes: 30 * 1024 * 1024,
+    );
+  }
+
   Future<File> _cacheFile(AlbumItem item) async {
     final app = AppScope.of(context);
     final base = await getTemporaryDirectory();
     final dir = Directory('${base.path}/album_cache');
-    if (!await dir.exists()) await dir.create(recursive: true);
-    final f = File('${dir.path}/${item.id}_${item.name}');
-    if (await f.exists() && await f.length() == item.size && item.size > 0) {
-      return f;
-    }
-    final bytes = await app.downloadAlbumItem(item);
-    await f.writeAsBytes(bytes, flush: true);
-    return f;
+    return _cachedFile(
+      dir: dir,
+      fileName: '${item.id}_${item.name}',
+      expectedSize: item.size,
+      download: () => app.downloadAlbumItem(item),
+      maxBytes: 180 * 1024 * 1024,
+    );
+  }
+
+  Future<void> _removeItemCache(AlbumItem item) async {
+    try {
+      final base = await getTemporaryDirectory();
+      final dirs = <Directory>[
+        Directory('${base.path}/album_cache'),
+        Directory('${base.path}/album_thumbs'),
+      ];
+      if (item.thumbAttachment == null) {
+        // 旧条目缩略图缓存沿用了原图文件名
+        final legacy = File('${dirs[1].path}/${item.id}_${item.name}');
+        if (await legacy.exists()) await legacy.delete();
+      }
+      for (final dir in dirs) {
+        final f = File('${dir.path}/${item.id}_${item.name}');
+        if (await f.exists()) await f.delete();
+      }
+    } catch (_) {}
   }
 
   Future<void> _openItem(AlbumItem item) async {
@@ -203,14 +291,89 @@ class _AlbumScreenState extends State<AlbumScreen> {
     if (err != null) {
       showAppSnack(context, err, error: true);
     } else {
-      showAppSnack(context, '已删除');
+      await _removeItemCache(item);
+      if (mounted) showAppSnack(context, '已删除');
+    }
+  }
+
+  Future<void> _exportBackup() async {
+    final app = AppScope.of(context);
+    if (app.albumWorking) return;
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('导出相册备份？', style: TextStyle(fontSize: 20, fontWeight: FontWeight.w800)),
+        content: const Text(
+          '会把相册设置、条目清单和全部照片/视频打成一个 ZIP 文件，方便自己留存。文件里是原始内容，请只保存在自己的安全位置，不要发给外人。',
+          style: TextStyle(fontSize: 16, height: 1.5),
+        ),
+        actions: <Widget>[
+          TextButton(
+            onPressed: () => Navigator.of(ctx).pop(false),
+            child: const Text('取消', style: TextStyle(fontSize: 17)),
+          ),
+          TextButton(
+            onPressed: () => Navigator.of(ctx).pop(true),
+            child: const Text('导出', style: TextStyle(fontSize: 17, fontWeight: FontWeight.w800, color: AppColors.red)),
+          ),
+        ],
+      ),
+    );
+    if (ok != true || !mounted) return;
+    try {
+      final bytes = await app.buildAlbumBackupZip();
+      await NativeBridge.shareBytes(
+        fileName: '家庭相册备份_${todayYmd()}.zip',
+        bytes: bytes,
+        mime: 'application/zip',
+      );
+    } catch (e) {
+      if (mounted) showAppSnack(context, '备份失败：${NativeBridge.friendlyError(e)}', error: true);
     }
   }
 
   Future<void> _cleanupNow() async {
     final app = AppScope.of(context);
     if (app.albumWorking) return;
+    if (app.role != AppRole.admin) {
+      showAppSnack(context, '只有管理员可以清理相册', error: true);
+      return;
+    }
+    final pending = app.albumPendingCleanupCount;
+    if (pending <= 0) {
+      showAppSnack(context, '没有达到清理条件的旧内容');
+      return;
+    }
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('清理旧内容？', style: TextStyle(fontSize: 20, fontWeight: FontWeight.w800)),
+        content: Text(
+          '按当前“保留 ${app.albumSettings.retentionDays == 0 ? '永久' : '${app.albumSettings.retentionDays} 天'} / 总容量 ${app.albumSettings.maxTotalMb} MB”规则，将删除 $pending 条最旧的照片或视频（含缩略图），删除后其他成员也会同步消失，不能恢复。',
+          style: const TextStyle(fontSize: 16, height: 1.5),
+        ),
+        actions: <Widget>[
+          TextButton(
+            onPressed: () => Navigator.of(ctx).pop(false),
+            child: const Text('取消', style: TextStyle(fontSize: 17)),
+          ),
+          TextButton(
+            onPressed: () => Navigator.of(ctx).pop(true),
+            child: const Text('确认清理', style: TextStyle(fontSize: 17, fontWeight: FontWeight.w800, color: AppColors.red)),
+          ),
+        ],
+      ),
+    );
+    if (ok != true || !mounted) return;
     final msg = await app.cleanupAlbum(manual: true);
+    if (!mounted) return;
+    if (app.albumError == null) {
+      try {
+        final base = await getTemporaryDirectory();
+        await _pruneCache(Directory('${base.path}/album_thumbs'), maxBytes: 30 * 1024 * 1024);
+        await _pruneCache(Directory('${base.path}/album_cache'), maxBytes: 180 * 1024 * 1024);
+      } catch (_) {}
+    }
     if (mounted) showAppSnack(context, msg, error: app.albumError != null);
   }
 
@@ -260,11 +423,11 @@ class _AlbumScreenState extends State<AlbumScreen> {
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: <Widget>[
                             Text(
-                              '自动清理',
+                              '到期清理提醒',
                               style: TextStyle(fontSize: 18, fontWeight: FontWeight.w800),
                             ),
                             Text(
-                              '超过保留天数或容量上限时，自动删最旧的',
+                              '达到保留天数或容量上限时提示管理员，不会自动删除',
                               style: TextStyle(fontSize: 13, color: AppColors.inkSub),
                             ),
                           ],
@@ -348,7 +511,7 @@ class _AlbumScreenState extends State<AlbumScreen> {
     final app = AppScope.of(context);
     final role = app.role;
     final canUpload = role == AppRole.admin || role == AppRole.member;
-    final canClean = canUpload;
+    final canClean = role == AppRole.admin;
     final limitBytes = app.albumSettings.maxTotalMb * 1024 * 1024;
     final ratio = limitBytes <= 0
         ? 0.0
@@ -432,13 +595,28 @@ class _AlbumScreenState extends State<AlbumScreen> {
                           Text(
                             '保留：${days == 0 ? '永久' : '$days 天'}'
                             ' · 单个视频上限 ${app.albumSettings.maxVideoMb} MB'
-                            ' · ${app.albumSettings.autoCleanup ? '自动清理已开' : '自动清理已关'}',
+                            ' · ${app.albumSettings.autoCleanup ? '到期提醒已开' : '到期提醒已关'}',
                             style: const TextStyle(
                               fontSize: 13.5,
                               color: AppColors.inkSub,
                               fontWeight: FontWeight.w600,
                             ),
                           ),
+                          if (app.albumSettings.autoCleanup &&
+                              app.albumPendingCleanupCount > 0) ...<Widget>[
+                            const SizedBox(height: 8),
+                            Text(
+                              canClean
+                                  ? '有 ${app.albumPendingCleanupCount} 条旧内容达到清理条件，不会自动删除；请点“立即清理”确认。'
+                                  : '有 ${app.albumPendingCleanupCount} 条旧内容达到清理条件，需管理员确认后清理。',
+                              style: const TextStyle(
+                                fontSize: 13.5,
+                                color: AppColors.amber,
+                                fontWeight: FontWeight.w700,
+                                height: 1.4,
+                              ),
+                            ),
+                          ],
                         ],
                       ),
                     ),
@@ -506,7 +684,26 @@ class _AlbumScreenState extends State<AlbumScreen> {
                         '照片会自动压缩；视频建议 15 秒内，超过单个上限会被拦下。',
                         style: TextStyle(fontSize: 13, color: AppColors.inkMuted),
                       ),
+                      if (role == AppRole.admin) ...<Widget>[
+                        const SizedBox(height: 6),
+                        Align(
+                          alignment: Alignment.centerLeft,
+                          child: TextButton.icon(
+                            onPressed: (_busy || app.albumWorking) ? null : _exportBackup,
+                            icon: const Icon(Icons.archive_outlined, size: 18, color: AppColors.red),
+                            label: const Text(
+                              '导出相册备份（ZIP）',
+                              style: TextStyle(fontSize: 14.5, fontWeight: FontWeight.w800, color: AppColors.red),
+                            ),
+                          ),
+                        ),
+                      ],
                     ],
+                    const SizedBox(height: 6),
+                    const Text(
+                      '提示：删除和清理限制只在 App 内生效，用于防误删；编辑者在 Gitee 仓库仍有写权限。',
+                      style: TextStyle(fontSize: 12.5, color: AppColors.inkMuted, height: 1.4),
+                    ),
                     if (app.albumError != null) ...<Widget>[
                       const SizedBox(height: 12),
                       Container(
@@ -592,7 +789,7 @@ class _AlbumScreenState extends State<AlbumScreen> {
                                             ),
                                           )
                                         : FutureBuilder<File>(
-                                            future: _cacheFile(item),
+                                            future: _thumbFile(item),
                                             builder: (ctx, snap) {
                                               if (!snap.hasData) {
                                                 return Container(

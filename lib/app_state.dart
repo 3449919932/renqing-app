@@ -3,7 +3,9 @@ import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
 
+import 'package:archive/archive.dart';
 import 'package:flutter/foundation.dart';
+import 'package:image/image.dart' as img;
 
 import 'core/backup_service.dart';
 import 'core/crypto.dart';
@@ -109,6 +111,8 @@ class AppState extends ChangeNotifier {
   bool albumLoading = false;
   bool albumWorking = false;
   String? albumError;
+  int albumPendingCleanupCount = 0;
+  String? localDataWarning;
 
   // ---------- 成员管理（管理员在 App 内切换编辑者/只读） ----------
   List<GiteeMember> members = <GiteeMember>[];
@@ -122,11 +126,12 @@ class AppState extends ChangeNotifier {
 
   Future<void> init() async {
     secrets = SecretStore(store);
+    store.setLocalCryptoKey(null);
     config = await store.loadConfig();
-    cache = await store.loadCache();
-    outbox = await store.loadOutbox();
-    lastSyncAt = cache?.fetchedAt;
     if (config == null) {
+      cache = await store.loadCache();
+      outbox = await store.loadOutbox();
+      lastSyncAt = cache?.fetchedAt;
       phase = AppPhase.setup;
       notifyListeners();
       return;
@@ -137,10 +142,17 @@ class AppState extends ChangeNotifier {
     if (token.isEmpty || keyBytes == null) {
       // 配置不完整，回到配置向导
       config = null;
+      store.setLocalCryptoKey(null);
       phase = AppPhase.setup;
       notifyListeners();
       return;
     }
+    // 本机缓存/自动备份/待提交队列使用同步密钥派生的 AES-256-GCM 密钥落盘。
+    store.setLocalCryptoKey(keyBytes);
+    cache = await store.loadCache();
+    outbox = await store.loadOutbox();
+    lastSyncAt = cache?.fetchedAt;
+    localDataWarning = store.lastLoadNotice;
     NativeBridge.setSpeechStyle(
       rate: config!.speechRate,
       pitch: config!.speechPitch,
@@ -386,40 +398,36 @@ class AppState extends ChangeNotifier {
     albumItems = snap.items;
     albumTotalBytes = snap.totalBytes;
     albumCurrentLogin = snap.currentLogin;
+    albumPendingCleanupCount = snap.pendingCleanupCount;
   }
 
   Future<AlbumSnapshot> _loadAlbumSnapshot(
     AlbumService album, {
     required bool createRelease,
-    required bool autoClean,
   }) async {
     final canEdit = role != AppRole.viewer;
     final rel = await album.ensureRelease(
       createIfMissing: createRelease && canEdit,
     );
     final settings = await album.loadSettings();
-    var items = rel.id > 0 ? await album.listItems(rel.id) : <AlbumItem>[];
+    final items = rel.id > 0 ? await album.listItems(rel.id) : <AlbumItem>[];
     final login = await album.currentLogin();
-    var cleaned = 0;
-    if (autoClean && canEdit && rel.id > 0 && settings.autoCleanup) {
-      try {
-        cleaned = await album.cleanup(
-          releaseId: rel.id,
-          settings: settings,
-          items: items,
-          now: DateTime.now(),
-        );
-        if (cleaned > 0) items = await album.listItems(rel.id);
-      } catch (_) {
-        // 没有删除权限或网络波动时不阻塞相册浏览。
-      }
-    }
+    // 不再在打开相册时静默删除：只计算待清理数量，由管理员确认后手动清理。
+    final pending = rel.id > 0
+        ? album
+              .cleanupCandidates(
+                settings: settings,
+                items: items,
+                now: DateTime.now(),
+              )
+              .length
+        : 0;
     return AlbumSnapshot(
       settings: settings,
       items: items,
       totalBytes: album.totalBytesOf(items),
       currentLogin: login,
-      cleanedCount: cleaned,
+      pendingCleanupCount: pending,
     );
   }
 
@@ -433,7 +441,6 @@ class AppState extends ChangeNotifier {
         (client, album) => _loadAlbumSnapshot(
           album,
           createRelease: true,
-          autoClean: true,
         ),
       );
       _applyAlbumSnapshot(snap);
@@ -458,6 +465,7 @@ class AppState extends ChangeNotifier {
   }) async {
     if (role == AppRole.viewer) return '只读成员只能查看相册，不能上传';
     if (bytes.isEmpty) return '没有读取到照片或视频内容';
+    final thumbBytes = isVideo ? null : _makeAlbumThumb(bytes);
     albumWorking = true;
     albumError = null;
     notifyListeners();
@@ -474,24 +482,16 @@ class AppState extends ChangeNotifier {
             '视频太大：${(bytes.length / mb).toStringAsFixed(1)} MB，单个视频上限是 ${settings.maxVideoMb} MB，请剪短一点再上传',
           );
         }
-        if (total + bytes.length > settings.maxTotalMb * mb &&
-            settings.autoCleanup) {
-          try {
-            final cleaned = await album.cleanup(
-              releaseId: rel.id,
-              settings: settings,
-              items: items,
-              now: DateTime.now(),
-            );
-            if (cleaned > 0) {
-              items = await album.listItems(rel.id);
-              total = album.totalBytesOf(items);
-            }
-          } catch (_) {}
-        }
-        if (total + bytes.length > settings.maxTotalMb * mb) {
+        final incoming = bytes.length + (thumbBytes?.length ?? 0);
+        if (total + incoming > settings.maxTotalMb * mb) {
+          final pending = album.cleanupCandidates(
+            settings: settings,
+            items: items,
+            now: DateTime.now(),
+          ).length;
           throw GiteeApiException(
-            '相册空间不足：已用 ${(total / mb).toStringAsFixed(1)} MB，上限 ${settings.maxTotalMb} MB，请先删除旧照片/视频或让管理员调整上限',
+            '相册空间不足：已用 ${(total / mb).toStringAsFixed(1)} MB，上限 ${settings.maxTotalMb} MB'
+            '${pending > 0 ? '；有 $pending 条旧内容可清理，请管理员到相册点“立即清理”后再上传' : '，请先删除旧照片/视频或让管理员调整上限'}',
           );
         }
         await album.upload(
@@ -499,13 +499,20 @@ class AppState extends ChangeNotifier {
           isVideo: isVideo,
           ext: ext,
           bytes: bytes,
+          thumbBytes: thumbBytes,
         );
         final after = await album.listItems(rel.id);
+        final pending = album.cleanupCandidates(
+          settings: settings,
+          items: after,
+          now: DateTime.now(),
+        ).length;
         return AlbumSnapshot(
           settings: settings,
           items: after,
           totalBytes: album.totalBytesOf(after),
           currentLogin: login,
+          pendingCleanupCount: pending,
         );
       });
       _applyAlbumSnapshot(snap);
@@ -518,6 +525,21 @@ class AppState extends ChangeNotifier {
     }
   }
 
+  /// 生成列表用的小缩略图（最长边 480px JPEG），减小每次列表加载的流量。
+  static Uint8List? _makeAlbumThumb(Uint8List bytes) {
+    try {
+      final src = img.decodeImage(bytes);
+      if (src == null) return null;
+      const maxSide = 480;
+      final resized = src.width >= src.height
+          ? img.copyResize(src, width: maxSide)
+          : img.copyResize(src, height: maxSide);
+      return Uint8List.fromList(img.encodeJpg(resized, quality: 72));
+    } catch (_) {
+      return null;
+    }
+  }
+
   /// 下载相册里某个照片/视频的原文件。
   Future<Uint8List> downloadAlbumItem(AlbumItem item) async {
     return _withAlbum((client, album) async {
@@ -525,6 +547,71 @@ class AppState extends ChangeNotifier {
       if (rel.id <= 0) throw GiteeApiException('相册还不存在');
       return client.downloadReleaseAttachment(rel.id, item.id);
     });
+  }
+
+  /// 下载列表缩略图附件（旧附件没有缩略图时返回 null，由界面回退）。
+  Future<Uint8List?> downloadAlbumThumb(AlbumItem item) async {
+    return _withAlbum((client, album) async {
+      final rel = await album.ensureRelease(createIfMissing: false);
+      if (rel.id <= 0) return null;
+      return album.downloadThumb(item);
+    });
+  }
+
+  /// 导出家庭相册备份 ZIP：包含设置、条目清单和所有可用原文件/视频。
+  Future<Uint8List> buildAlbumBackupZip() async {
+    final payload = await _withAlbum((client, album) async {
+      final rel = await album.ensureRelease(createIfMissing: false);
+      if (rel.id <= 0) {
+        return <String, dynamic>{
+          'settings': (const AlbumSettings()).toJson(),
+          'items': <Map<String, dynamic>>[],
+          'files': <String, Uint8List>{},
+        };
+      }
+      final settings = await album.loadSettings();
+      final items = await album.listItems(rel.id);
+      final files = <String, Uint8List>{};
+      for (final item in items) {
+        try {
+          files[item.name] = await client.downloadReleaseAttachment(rel.id, item.id);
+        } catch (_) {
+          // 单个附件失败不阻塞整个备份，清单里会保留该条目。
+        }
+      }
+      return <String, dynamic>{
+        'settings': settings.toJson(),
+        'items': items
+            .map(
+              (e) => <String, dynamic>{
+                'name': e.name,
+                'size': e.size,
+                'isVideo': e.isVideo,
+                'uploader': e.uploader,
+                'time': e.timeLabel,
+              },
+            )
+            .toList(),
+        'files': files,
+      };
+    });
+    final archive = Archive();
+    final manifest = <String, dynamic>{
+      'app': 'renqing-album-backup',
+      'version': 1,
+      'exportedAt': nowIsoStr(),
+      'settings': payload['settings'],
+      'items': payload['items'],
+    };
+    final manifestBytes = utf8.encode(const JsonEncoder.withIndent('  ').convert(manifest));
+    archive.addFile(ArchiveFile('album_manifest.json', manifestBytes.length, manifestBytes));
+    final files = payload['files'] as Map<String, Uint8List>;
+    files.forEach((name, bytes) {
+      archive.addFile(ArchiveFile(name, bytes.length, bytes));
+    });
+    final encoded = ZipEncoder().encode(archive);
+    if (encoded == null) throw StateError('相册备份打包失败');
+    return Uint8List.fromList(encoded);
   }
 
   Future<String?> deleteAlbumItem(AlbumItem item) async {
@@ -541,7 +628,7 @@ class AppState extends ChangeNotifier {
         }
         final rel = await album.ensureRelease(createIfMissing: false);
         if (rel.id <= 0) throw GiteeApiException('相册还不存在');
-        await client.deleteReleaseAttachment(rel.id, item.id);
+        await album.deleteItem(rel.id, item);
         final settings = await album.loadSettings();
         final after = await album.listItems(rel.id);
         return AlbumSnapshot(
@@ -580,7 +667,7 @@ class AppState extends ChangeNotifier {
 
   /// 立即清理过期内容。返回给用户看的结果文字。
   Future<String> cleanupAlbum({bool manual = true}) async {
-    if (role == AppRole.viewer) return '只读成员不能清理相册';
+    if (role != AppRole.admin) return '只有管理员可以清理相册';
     albumWorking = true;
     albumError = null;
     notifyListeners();
@@ -599,6 +686,11 @@ class AppState extends ChangeNotifier {
           manual: manual,
         );
         final after = deleted > 0 ? await album.listItems(rel.id) : items;
+        final pending = album.cleanupCandidates(
+          settings: settings,
+          items: after,
+          now: DateTime.now(),
+        ).length;
         return <String, dynamic>{
           'deleted': deleted,
           'snap': AlbumSnapshot(
@@ -606,6 +698,7 @@ class AppState extends ChangeNotifier {
             items: after,
             totalBytes: album.totalBytesOf(after),
             currentLogin: login,
+            pendingCleanupCount: pending,
           ),
         };
       });
@@ -726,14 +819,19 @@ class AppState extends ChangeNotifier {
       recycleHash: recycleHash,
     );
 
-    await secrets.write(_kToken, t);
-    await secrets.write(_kKey, base64Encode(kb));
+    try {
+      await secrets.write(_kToken, t);
+      await secrets.write(_kKey, base64Encode(kb));
+    } catch (e) {
+      return e is StateError ? e.message : '保存令牌失败，请检查手机系统安全设置后重试';
+    }
     await store.saveConfig(cfg);
 
     config = cfg;
     token = t;
     keyBytes = kb;
     syncKeyText = base64Encode(kb);
+    store.setLocalCryptoKey(kb);
     lastSyncError = null;
     _sessionEditPassword = null;
     editorUpgradeReady = false;
@@ -867,7 +965,9 @@ class AppState extends ChangeNotifier {
   Future<void> resetLocal() async {
     await secrets.delete(_kToken);
     await secrets.delete(_kKey);
+    store.setLocalCryptoKey(null);
     await store.clearLocalData();
+    localDataWarning = null;
     config = null;
     cache = null;
     outbox = <OutboxItem>[];
@@ -1656,8 +1756,46 @@ class AppState extends ChangeNotifier {
   // ---------- 导入导出 ----------
   String exportJson() => buildBackupJson(cache?.data ?? MainData.empty());
 
-  /// 解析备份文本，失败抛 FormatException。
-  BackupInfo previewBackup(String text) => parseBackupJson(text);
+  /// 导出备份文件：用同步密钥 AES-256-GCM 加密，旧版明文备份仍可恢复。
+  Future<String> exportEncryptedBackup() async {
+    final key = keyBytes;
+    if (key == null) throw StateError('本机缺少同步密钥，无法加密备份');
+    final obj = jsonDecode(exportJson());
+    if (obj is! Map) throw const FormatException('备份生成失败');
+    return CryptoService.encryptEnvelope(
+      obj.cast<String, dynamic>(),
+      key,
+      aad: 'backup',
+    );
+  }
+
+  /// 解析备份文本（自动识别加密备份与旧版明文备份），失败抛 FormatException。
+  Future<BackupInfo> previewBackup(String text) async {
+    final trimmed = text.trim();
+    if (trimmed.isEmpty) throw const FormatException('备份文件是空的');
+    dynamic obj;
+    try {
+      obj = jsonDecode(trimmed);
+    } catch (_) {
+      throw const FormatException('文件内容不是有效的备份文件（JSON 格式错误）');
+    }
+    if (obj is Map) {
+      final map = obj.cast<String, dynamic>();
+      if (map['format'] == 'rq-envelope-v1') {
+        final key = keyBytes;
+        if (key == null) {
+          throw const FormatException('这是加密备份，但本机没有同步密钥，无法恢复');
+        }
+        final payload = await CryptoService.decryptEnvelope(
+          trimmed,
+          key,
+          expectedAad: 'backup',
+        );
+        return parseBackupJson(jsonEncode(payload));
+      }
+    }
+    return parseBackupJson(text);
+  }
 
   Future<String?> autoBackupText() => store.loadAutoBackupText();
 

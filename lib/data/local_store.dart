@@ -4,14 +4,18 @@ import 'dart:io';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:path_provider/path_provider.dart';
 
+import '../core/crypto.dart';
 import '../core/format.dart';
 import 'models.dart';
 
 /// 本机文件存储：配置、正式库缓存、待提交队列。
 class LocalStore {
   Directory? _dir;
+  List<int>? _localKey;
+  String? lastLoadNotice;
 
   Future<void> init() async {
+    lastLoadNotice = null;
     final base = await getApplicationSupportDirectory();
     _dir = Directory('${base.path}${Platform.pathSeparator}renqing_data');
     if (!await _dir!.exists()) {
@@ -25,31 +29,98 @@ class LocalStore {
     return d;
   }
 
+  /// 设置本机缓存加密密钥（复用同步密钥）；config.json 仍为明文配置，不含令牌/密钥。
+  void setLocalCryptoKey(List<int>? key) {
+    _localKey = key == null ? null : List<int>.from(key);
+  }
+
+  bool _encryptFile(String name) =>
+      _localKey != null && name != 'config.json' && name != 'secure_fallback.json';
+
   Future<Map<String, dynamic>?> _readJson(String name) async {
-    final f = File('${dir.path}${Platform.pathSeparator}$name');
-    try {
-      if (!await f.exists()) return null;
-      final txt = await f.readAsString();
-      if (txt.trim().isEmpty) return null;
-      final obj = jsonDecode(txt);
-      if (obj is Map) return obj.cast<String, dynamic>();
-      return null;
-    } catch (_) {
-      return null;
+    final sep = Platform.pathSeparator;
+    final candidates = <String>['$name', '$name.bak'];
+    var sawFile = false;
+    for (final candidate in candidates) {
+      final f = File('${dir.path}$sep$candidate');
+      try {
+        if (!await f.exists()) continue;
+        sawFile = true;
+        final txt = await f.readAsString();
+        if (txt.trim().isEmpty) continue;
+        var obj = jsonDecode(txt);
+        if (obj is! Map) continue;
+        var map = obj.cast<String, dynamic>();
+        if (map['format'] == 'rq-envelope-v1') {
+          final key = _localKey;
+          if (key == null) continue;
+          map = await CryptoService.decryptEnvelope(
+            txt,
+            key,
+            expectedAad: 'local',
+          );
+        }
+        return map;
+      } catch (_) {
+        continue;
+      }
     }
+    if (sawFile) {
+      lastLoadNotice ??= '本机缓存文件读取失败，已保留上一份备份，请检查后重新同步';
+    }
+    return null;
   }
 
   Future<void> _writeJson(String name, Map<String, dynamic> obj) async {
     final target = File('${dir.path}${Platform.pathSeparator}$name');
     final tmp = File('${target.path}.tmp');
-    await tmp.writeAsString(
-      const JsonEncoder.withIndent('  ').convert(obj),
-      flush: true,
-    );
-    if (await target.exists()) {
-      await target.delete();
+    final bak = File('${target.path}.bak');
+    String text;
+    if (_encryptFile(name)) {
+      text = await CryptoService.encryptEnvelope(
+        obj,
+        _localKey!,
+        aad: 'local',
+      );
+    } else {
+      text = const JsonEncoder.withIndent('  ').convert(obj);
     }
-    await tmp.rename(target.path);
+    await tmp.writeAsString(text, flush: true);
+    if (await target.exists()) {
+      try {
+        if (await bak.exists()) await bak.delete();
+        await target.rename(bak.path);
+      } catch (_) {
+        // 某些文件系统不支持覆盖式重命名时，最后再尝试直接替换
+        try {
+          await target.delete();
+        } catch (_) {}
+      }
+    }
+    try {
+      await tmp.rename(target.path);
+    } catch (_) {
+      // 极端情况下回滚到上一份备份，避免启动后既没有主文件也没有备份
+      if (await bak.exists() && !await target.exists()) {
+        try {
+          await bak.copy(target.path);
+        } catch (_) {}
+      }
+      rethrow;
+    }
+  }
+
+  Future<String?> _readTextWithBackup(String name) async {
+    final sep = Platform.pathSeparator;
+    for (final candidate in <String>[name, '$name.bak']) {
+      final f = File('${dir.path}$sep$candidate');
+      try {
+        if (!await f.exists()) continue;
+        final txt = await f.readAsString();
+        if (txt.trim().isNotEmpty) return txt;
+      } catch (_) {}
+    }
+    return null;
   }
 
   // ---------- 配置 ----------
@@ -94,13 +165,7 @@ class LocalStore {
   );
 
   Future<String?> loadAutoBackupText() async {
-    final f = File('${dir.path}${Platform.pathSeparator}auto_backup.json');
-    try {
-      if (!await f.exists()) return null;
-      return await f.readAsString();
-    } catch (_) {
-      return null;
-    }
+    return _readTextWithBackup('auto_backup.json');
   }
 
   // ---------- 待提交队列（成员离线时） ----------
@@ -137,9 +202,7 @@ class LocalStore {
   }
 
   Future<void> writeFallbackSecret(String key, String value) async {
-    final j = await _readFallback();
-    j[key] = value;
-    await _writeJson('secure_fallback.json', j);
+    throw StateError('系统安全存储不可用，无法保存敏感凭据');
   }
 
   Future<void> removeFallbackSecret(String key) async {
@@ -153,10 +216,15 @@ class LocalStore {
   Future<void> clearLocalData() async {
     for (final name in <String>[
       'config.json',
+      'config.json.bak',
       'main_cache.json',
+      'main_cache.json.bak',
       'outbox.json',
+      'outbox.json.bak',
       'secure_fallback.json',
+      'secure_fallback.json.bak',
       'auto_backup.json',
+      'auto_backup.json.bak',
     ]) {
       final f = File('${dir.path}${Platform.pathSeparator}$name');
       if (await f.exists()) await f.delete();
@@ -164,7 +232,7 @@ class LocalStore {
   }
 }
 
-/// 令牌与同步密钥：优先系统 Keychain / Keystore，失败时退回本机应用私有目录文件。
+/// 令牌与同步密钥：只存系统 Keychain / Keystore；旧版明文降级文件仅用于一次性迁移读取。
 class SecretStore {
   final LocalStore local;
   static const FlutterSecureStorage _platform = FlutterSecureStorage();
@@ -183,9 +251,9 @@ class SecretStore {
     try {
       await _platform.write(key: key, value: value);
       await local.removeFallbackSecret(key);
-      return;
-    } catch (_) {}
-    await local.writeFallbackSecret(key, value);
+    } catch (e) {
+      throw StateError('系统安全存储不可用，无法保存令牌或同步密钥，请检查手机锁屏/系统安全设置后重试');
+    }
   }
 
   Future<void> delete(String key) async {

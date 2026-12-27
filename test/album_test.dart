@@ -1,3 +1,6 @@
+import 'dart:convert';
+
+import 'package:cryptography/cryptography.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:renqing_app/core/update_service.dart';
 import 'package:renqing_app/sync/album_service.dart';
@@ -97,6 +100,87 @@ void main() {
 
   test('更新源优先使用 Gitee 且版本已升级', () {
     expect(UpdateService.defaultManifestUrls.first, contains('gitee.com'));
-    expect(kAppVersion, '1.3.1');
+    expect(kAppVersion, '1.4.0');
+  });
+
+  test('相册缩略图命名与容量统计', () {
+    const original = 'album_20261227_120000_1798344000000_abc123.jpg';
+    final thumbName = AlbumItem.thumbNameFor(original);
+    expect(thumbName, 'albumthumb_$original');
+    expect(AlbumItem.originalNameFromThumb(thumbName), original);
+    expect(AlbumItem.originalNameFromThumb(original), isNull);
+
+    final item = AlbumItem(
+      attachment: const GiteeAttachment(id: 11, name: original, size: 1000, uploaderLogin: 'editor'),
+      isVideo: false,
+      uploadedAt: DateTime(2026, 12, 27),
+      ext: 'jpg',
+      thumbAttachment: GiteeAttachment(
+        id: 12,
+        name: thumbName,
+        size: 120,
+        uploaderLogin: 'editor',
+      ),
+    );
+    expect(item.storageBytes, 1120);
+    expect(item.thumbId, 12);
+  });
+
+  test('更新清单 Ed25519 验签与地址白名单', () async {
+    final keyPair = await Ed25519().newKeyPair();
+    final pub = await keyPair.extractPublicKey();
+    final pubB64 = base64Encode(pub.bytes);
+    final info = UpdateInfo(
+      version: '1.4.0',
+      notes: 'test',
+      androidUrl: 'https://gitee.com/dafeiyu_x/renqingpu-updata/releases/download/v1.4.0/a.apk',
+      androidSha256: 'aa' * 32,
+      iosUrl: 'https://gitee.com/dafeiyu_x/renqingpu-updata/releases/download/v1.4.0/a.ipa',
+      iosSha256: 'bb' * 32,
+      pageUrl: 'https://gitee.com/dafeiyu_x/renqingpu-updata/releases/tag/v1.4.0',
+    );
+    final payload = UpdateService.signingPayloadFromInfo(info);
+    final sig = await Ed25519().sign(utf8.encode(payload), keyPair: keyPair);
+    final sigB64 = base64Encode(sig.bytes);
+
+    expect(
+      await UpdateService.verifyUpdateSignature(
+        info,
+        signatureBase64: sigB64,
+        publicKeyBase64: pubB64,
+      ),
+      true,
+    );
+    final tampered = UpdateInfo(
+      version: '1.4.1',
+      notes: 'test',
+      androidUrl: 'https://gitee.com/dafeiyu_x/renqingpu-updata/releases/download/v1.4.1/a.apk',
+      androidSha256: 'aa' * 32,
+      iosUrl: 'https://gitee.com/dafeiyu_x/renqingpu-updata/releases/download/v1.4.1/a.ipa',
+      iosSha256: 'bb' * 32,
+      pageUrl: 'https://gitee.com/dafeiyu_x/renqingpu-updata/releases/tag/v1.4.1',
+    );
+    expect(
+      await UpdateService.verifyUpdateSignature(
+        tampered,
+        signatureBase64: sigB64,
+        publicKeyBase64: pubB64,
+      ),
+      false,
+    );
+    expect(
+      await UpdateService.verifyUpdateSignature(
+        info,
+        signatureBase64: '',
+        publicKeyBase64: pubB64,
+      ),
+      false,
+    );
+
+    expect(UpdateService.isAllowedUrl('https://gitee.com/a/b'), true);
+    expect(UpdateService.isAllowedUrl('https://github.com/a/b'), true);
+    expect(UpdateService.isAllowedUrl('http://gitee.com/a/b'), false);
+    expect(UpdateService.isAllowedUrl('https://evil.example.com/a.apk'), false);
+    expect(UpdateService.isAllowedUrl('not a url'), false);
   });
 }

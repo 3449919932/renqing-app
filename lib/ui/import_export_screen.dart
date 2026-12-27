@@ -39,10 +39,18 @@ class _ImportExportScreenState extends State<ImportExportScreen> {
 
   Future<void> _shareBackup() async {
     final app = AppScope.of(context);
-    final text = app.exportJson();
+    String text;
+    try {
+      text = await app.exportEncryptedBackup();
+    } catch (e) {
+      if (mounted) {
+        showAppSnack(context, '导出备份失败：$e', error: true);
+      }
+      return;
+    }
     try {
       await NativeBridge.shareBytes(
-        fileName: '人情簿完整备份_${todayYmd()}.json',
+        fileName: '人情簿加密备份_${todayYmd()}.json',
         bytes: Uint8List.fromList(utf8.encode(text)),
         mime: 'application/json',
       );
@@ -73,7 +81,7 @@ class _ImportExportScreenState extends State<ImportExportScreen> {
     final app = AppScope.of(context);
     BackupInfo info;
     try {
-      info = app.previewBackup(text);
+      info = await app.previewBackup(text);
     } catch (e) {
       showAppSnack(context, '这个备份文件读不了：$e', error: true);
       return;

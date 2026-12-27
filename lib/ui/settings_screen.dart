@@ -657,7 +657,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                             icon: Icons.link_rounded,
                             title: '自定义更新源',
                             subtitle: (cfg?.updateUrl ?? '').isEmpty
-                                ? '当前：GitHub 官方发布页（默认）'
+                                ? '当前：Gitee/官方默认更新源（带发布签名校验）'
                                 : cfg!.updateUrl,
                             onTap: () => _editUpdateUrl(app),
                           ),
@@ -707,6 +707,27 @@ class _SettingsScreenState extends State<SettingsScreen> {
                               style: const TextStyle(
                                 fontSize: 14,
                                 color: AppColors.red,
+                                fontWeight: FontWeight.w700,
+                                height: 1.4,
+                              ),
+                            ),
+                          ),
+                        if (app.localDataWarning != null)
+                          Container(
+                            margin: const EdgeInsets.only(bottom: 8),
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 12,
+                              vertical: 10,
+                            ),
+                            decoration: BoxDecoration(
+                              color: AppColors.amberSoft,
+                              borderRadius: BorderRadius.circular(12),
+                            ),
+                            child: Text(
+                              app.localDataWarning!,
+                              style: const TextStyle(
+                                fontSize: 14,
+                                color: AppColors.amber,
                                 fontWeight: FontWeight.w700,
                                 height: 1.4,
                               ),
@@ -769,7 +790,9 @@ class _SettingsScreenState extends State<SettingsScreen> {
                       '· 本机密码只保存 Argon2id 哈希，不保存明文。\n'
                       '· 正式分支（main.json）管理员和编辑成员都能直接编辑；只有删除记录、从回收站恢复需要管理员审核。\n'
                       '· 只读设备的观察者令牌只能读，不能写。\n'
+                      '· 本机缓存、自动备份、待提交队列和导出的备份文件都用同步密钥再次做了 AES-256-GCM 加密；令牌只存系统安全存储，不再降级存明文文件。\n'
                       '· 查看密码已取消，打开 App 直接进入；编辑密码和回收站密码由管理员统一设置。\n'
+                      '· 家庭相册的删除/清理限制只在 App 内防误删，编辑者在 Gitee 仓库仍有写权限，不能当成服务端安全隔离。\n'
                       '· 编辑密码每次打开软件只需验证一次，关掉软件重新打开后才需要再输。\n'
                       '· 遇到同步失败时，上面“本机状态”下方会显示具体原因，截图发给管理员即可。',
                       style: TextStyle(

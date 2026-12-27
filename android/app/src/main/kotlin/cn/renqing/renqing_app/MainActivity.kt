@@ -15,6 +15,7 @@ import android.os.Handler
 import android.os.Looper
 import android.provider.MediaStore
 import android.provider.Settings
+import android.view.WindowManager
 import android.speech.RecognizerIntent
 import android.speech.tts.TextToSpeech
 import androidx.core.content.FileProvider
@@ -32,6 +33,18 @@ import java.util.Base64
 import java.util.Locale
 
 class MainActivity : FlutterActivity() {
+    companion object {
+        private const val EXPECTED_RELEASE_CERT_SHA256 =
+            "4fddd1cbbe57ff2f28e36d975bb77d11ed93a9306cef88c5f828c365e42e603e"
+        private val ALLOWED_UPDATE_HOSTS = setOf(
+            "gitee.com",
+            "github.com",
+            "objects.githubusercontent.com",
+            "raw.githubusercontent.com",
+            "cdn.jsdelivr.net"
+        )
+    }
+
     private var tts: TextToSpeech? = null
     private var ttsInitDone = false
     private var ttsReady = false
@@ -433,9 +446,62 @@ class MainActivity : FlutterActivity() {
         return md.digest().joinToString("") { "%02x".format(it) }
     }
 
+    private fun sha256CertBytes(bytes: ByteArray): String {
+        val md = MessageDigest.getInstance("SHA-256")
+        return md.digest(bytes).joinToString("") { "%02x".format(it) }
+    }
+
+    private fun apkSignerSha256(apkFile: File): String? {
+        return try {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                val info = packageManager.getPackageArchiveInfo(
+                    apkFile.absolutePath,
+                    PackageManager.GET_SIGNING_CERTIFICATES
+                ) ?: return null
+                val signers = info.signingInfo?.apkContentsSigners ?: return null
+                if (signers.isEmpty()) return null
+                sha256CertBytes(signers[0].toByteArray())
+            } else {
+                @Suppress("DEPRECATION")
+                val info = packageManager.getPackageArchiveInfo(
+                    apkFile.absolutePath,
+                    PackageManager.GET_SIGNATURES
+                ) ?: return null
+                @Suppress("DEPRECATION")
+                val sigs = info.signatures ?: return null
+                if (sigs.isEmpty()) return null
+                sha256CertBytes(sigs[0].toByteArray())
+            }
+        } catch (_: Exception) {
+            null
+        }
+    }
+
+    private fun setKeepScreenOn(enabled: Boolean) {
+        runOnUiThread {
+            try {
+                if (enabled) {
+                    window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+                } else {
+                    window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+                }
+            } catch (_: Exception) {
+            }
+        }
+    }
+
     private fun downloadAndInstall(url: String, expectedSha: String, fileName: String, result: MethodChannel.Result) {
         if (url.isBlank()) {
             result.error("BAD_URL", "更新地址为空", null)
+            return
+        }
+        if (expectedSha.isBlank()) {
+            result.error("BAD_SHA", "更新信息缺少校验值，已拒绝下载", null)
+            return
+        }
+        val startUri = Uri.parse(url)
+        if (startUri.scheme != "https" || startUri.host?.lowercase() !in ALLOWED_UPDATE_HOSTS) {
+            result.error("BAD_URL", "更新地址不在受信任列表中，已拒绝下载", null)
             return
         }
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O &&
@@ -453,7 +519,9 @@ class MainActivity : FlutterActivity() {
             }
             return
         }
+        setKeepScreenOn(true)
         Thread {
+            var outFile: File? = null
             fun reportProgress(received: Long, total: Long) {
                 val ch = downloadProgressChannel ?: return
                 runOnUiThread {
@@ -465,7 +533,16 @@ class MainActivity : FlutterActivity() {
             }
             try {
                 val safeName = fileName.replace("/", "_").replace("\\", "_")
-                val outFile = File(cacheDir, safeName)
+                val target = File(cacheDir, safeName)
+                outFile = target
+                try {
+                    cacheDir.listFiles()?.forEach { f ->
+                        if (f.isFile && f.name != safeName && f.name.startsWith("renqing-android-") && f.name.endsWith(".apk")) {
+                            f.delete()
+                        }
+                    }
+                } catch (_: Exception) {
+                }
                 var current = URL(url)
                 var conn: HttpURLConnection? = null
                 var redirects = 0
@@ -483,7 +560,12 @@ class MainActivity : FlutterActivity() {
                         val loc = conn.getHeaderField("Location")
                         conn.disconnect()
                         if (loc.isNullOrBlank()) throw Exception("下载地址跳转失败")
-                        current = URL(current, loc)
+                        val nextUrl = URL(current, loc)
+                        val nextUri = Uri.parse(nextUrl.toString())
+                        if (nextUri.scheme != "https" || nextUri.host?.lowercase() !in ALLOWED_UPDATE_HOSTS) {
+                            throw Exception("下载跳转地址不受信任，已中断")
+                        }
+                        current = nextUrl
                         redirects++
                         continue
                     }
@@ -497,7 +579,7 @@ class MainActivity : FlutterActivity() {
                 var lastReport = 0L
                 val buf = ByteArray(64 * 1024)
                 c.inputStream.use { input ->
-                    outFile.outputStream().use { output ->
+                    target.outputStream().use { output ->
                         while (true) {
                             val n = input.read(buf)
                             if (n <= 0) break
@@ -515,39 +597,48 @@ class MainActivity : FlutterActivity() {
                 c.disconnect()
                 reportProgress(received, totalBytes)
                 if (totalBytes > 0 && received < totalBytes) {
-                    outFile.delete()
+                    target.delete()
                     throw Exception("下载中断，已下载 ${received * 100 / totalBytes}%，请重试")
                 }
-                if (outFile.length() < 1024) {
+                if (target.length() < 1024) {
                     throw Exception("下载的安装包不完整")
                 }
-                if (expectedSha.isNotBlank()) {
-                    val actual = sha256Of(outFile)
-                    if (!actual.equals(expectedSha, ignoreCase = true)) {
-                        outFile.delete()
-                        throw Exception("安装包校验失败（SHA-256 不一致），已删除，请稍后重试")
-                    }
+                val actual = sha256Of(target)
+                if (!actual.equals(expectedSha, ignoreCase = true)) {
+                    target.delete()
+                    throw Exception("安装包校验失败（SHA-256 不一致），已删除，请稍后重试")
+                }
+                val signer = apkSignerSha256(target)
+                if (signer == null || !signer.equals(EXPECTED_RELEASE_CERT_SHA256, ignoreCase = true)) {
+                    target.delete()
+                    throw Exception("安装包签名校验失败（发布证书不一致），已拒绝安装")
                 }
                 runOnUiThread {
                     try {
-                        val uri = FileProvider.getUriForFile(this, "$packageName.fileprovider", outFile)
+                        val uri = FileProvider.getUriForFile(this, "$packageName.fileprovider", target)
                         val intent = Intent(Intent.ACTION_VIEW).apply {
                             setDataAndType(uri, "application/vnd.android.package-archive")
                             addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
                         }
                         startActivity(intent)
+                        setKeepScreenOn(false)
                         result.success(null)
                     } catch (e: Exception) {
                         result.error("INSTALL_FAIL", "打开安装界面失败：${e.message}", null)
                     }
                 }
             } catch (e: Exception) {
+                try {
+                    outFile?.delete()
+                } catch (_: Exception) {
+                }
                 runOnUiThread {
                     val msg = if (e is java.net.SocketTimeoutException) {
                         "下载超时，请检查网络后重试"
                     } else {
                         e.message ?: "下载失败，请检查网络后重试"
                     }
+                    setKeepScreenOn(false)
                     result.error("DOWNLOAD_FAIL", msg, null)
                 }
             }
@@ -775,6 +866,10 @@ class MainActivity : FlutterActivity() {
     }
 
     override fun onDestroy() {
+        try {
+            window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        } catch (_: Exception) {
+        }
         pendingSpeaks.clear()
         tts?.stop()
         tts?.shutdown()

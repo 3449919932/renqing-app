@@ -65,16 +65,22 @@ class AlbumItem {
   final DateTime? uploadedAt;
   final String ext;
 
+  /// 列表用小缩略图（`albumthumb_<原文件名>`），旧附件可能没有。
+  GiteeAttachment? thumbAttachment;
+
   AlbumItem({
     required this.attachment,
     required this.isVideo,
     required this.uploadedAt,
     required this.ext,
+    this.thumbAttachment,
   });
 
   int get id => attachment.id;
   String get name => attachment.name;
   int get size => attachment.size;
+  int get storageBytes => size + (thumbAttachment?.size ?? 0);
+  int? get thumbId => thumbAttachment?.id;
   String get uploader => attachment.uploaderLogin;
 
   String get timeLabel {
@@ -95,6 +101,17 @@ class AlbumItem {
   static final RegExp _namePattern = RegExp(
     r'^album_(\d{8})_(\d{6})_(\d+)_([A-Za-z0-9]+)\.([A-Za-z0-9]+)$',
   );
+
+  static String thumbNameFor(String originalName) => 'albumthumb_$originalName';
+
+  static String? originalNameFromThumb(String name) {
+    const prefix = 'albumthumb_';
+    if (!name.startsWith(prefix)) return null;
+    final original = name.substring(prefix.length);
+    final m = _namePattern.firstMatch(original);
+    if (m == null) return null;
+    return original;
+  }
 
   static AlbumItem? fromAttachment(GiteeAttachment a) {
     final m = _namePattern.firstMatch(a.name);
@@ -132,6 +149,7 @@ class AlbumSnapshot {
   final int totalBytes;
   final String currentLogin;
   final int cleanedCount;
+  final int pendingCleanupCount;
 
   const AlbumSnapshot({
     required this.settings,
@@ -139,6 +157,7 @@ class AlbumSnapshot {
     required this.totalBytes,
     required this.currentLogin,
     this.cleanedCount = 0,
+    this.pendingCleanupCount = 0,
   });
 }
 
@@ -197,10 +216,19 @@ class AlbumService {
 
   Future<List<AlbumItem>> listItems(int releaseId) async {
     final attachments = await client.listReleaseAttachments(releaseId);
+    final thumbs = <String, GiteeAttachment>{};
+    for (final a in attachments) {
+      final original = AlbumItem.originalNameFromThumb(a.name);
+      if (original != null) thumbs[original] = a;
+    }
     final items = <AlbumItem>[];
     for (final a in attachments) {
+      if (AlbumItem.originalNameFromThumb(a.name) != null) continue;
       final item = AlbumItem.fromAttachment(a);
-      if (item != null) items.add(item);
+      if (item != null) {
+        item.thumbAttachment = thumbs[item.name];
+        items.add(item);
+      }
     }
     items.sort((a, b) {
       final at = a.uploadedAt ?? DateTime.fromMillisecondsSinceEpoch(0);
@@ -213,7 +241,7 @@ class AlbumService {
   }
 
   int totalBytesOf(List<AlbumItem> items) =>
-      items.fold<int>(0, (sum, e) => sum + e.size);
+      items.fold<int>(0, (sum, e) => sum + e.storageBytes);
 
   String buildFileName({required bool video, required String ext}) {
     final now = DateTime.now();
@@ -230,24 +258,92 @@ class AlbumService {
     return client.downloadReleaseAttachment(rel.id, item.id);
   }
 
+  Future<Uint8List?> downloadThumb(AlbumItem item) async {
+    final thumb = item.thumbAttachment;
+    if (thumb == null) return null;
+    final rel = await ensureRelease();
+    return client.downloadReleaseAttachment(rel.id, thumb.id);
+  }
+
   Future<AlbumItem> upload({
     required int releaseId,
     required bool isVideo,
     required String ext,
     required Uint8List bytes,
+    Uint8List? thumbBytes,
   }) async {
     final name = buildFileName(video: isVideo, ext: ext);
     final att = await client.uploadReleaseAttachment(releaseId, name, bytes);
+    GiteeAttachment? thumbAtt;
+    if (thumbBytes != null && thumbBytes.isNotEmpty) {
+      try {
+        thumbAtt = await client.uploadReleaseAttachment(
+          releaseId,
+          AlbumItem.thumbNameFor(name),
+          thumbBytes,
+        );
+      } catch (_) {
+        // 缩略图失败不影响原图上传，阅读时会回退到下载原图。
+        thumbAtt = null;
+      }
+    }
     return AlbumItem.fromAttachment(att) ??
         AlbumItem(
           attachment: att,
           isVideo: isVideo,
           uploadedAt: DateTime.now(),
           ext: ext,
+          thumbAttachment: thumbAtt,
         );
   }
 
-  /// 按设置清理过期、超过总容量的旧文件。返回删除数量。
+  /// 删除一条内容（连同缩略图附件）。
+  Future<void> deleteItem(int releaseId, AlbumItem item) async {
+    await client.deleteReleaseAttachment(releaseId, item.id);
+    final thumbId = item.thumbId;
+    if (thumbId != null) {
+      try {
+        await client.deleteReleaseAttachment(releaseId, thumbId);
+      } catch (_) {}
+    }
+  }
+
+  /// 计算按当前设置需要清理的条目（只计算、不删除）。
+  List<AlbumItem> cleanupCandidates({
+    required AlbumSettings settings,
+    required List<AlbumItem> items,
+    required DateTime now,
+  }) {
+    final candidates = <AlbumItem>[];
+    var remaining = List<AlbumItem>.from(items);
+    DateTime timeOf(AlbumItem e) => e.uploadedAt ?? DateTime.fromMillisecondsSinceEpoch(0);
+
+    if (settings.retentionDays > 0) {
+      final cutoff = now.subtract(Duration(days: settings.retentionDays));
+      final expired = items.where((e) {
+        final t = e.uploadedAt;
+        return t != null && t.isBefore(cutoff);
+      }).toList()..sort((a, b) => timeOf(a).compareTo(timeOf(b)));
+      for (final item in expired) {
+        candidates.add(item);
+        remaining.removeWhere((e) => e.id == item.id);
+      }
+    }
+
+    final limitBytes = settings.maxTotalMb * 1024 * 1024;
+    var total = totalBytesOf(remaining);
+    if (total > limitBytes) {
+      remaining.sort((a, b) => timeOf(a).compareTo(timeOf(b)));
+      for (final item in List<AlbumItem>.from(remaining)) {
+        if (total <= limitBytes) break;
+        candidates.add(item);
+        total -= item.storageBytes;
+      }
+    }
+    return candidates;
+  }
+
+  /// 清理过期、超过总容量的旧文件（只在管理员确认后调用）。返回删除数量。
   Future<int> cleanup({
     required int releaseId,
     required AlbumSettings settings,
@@ -255,46 +351,15 @@ class AlbumService {
     required DateTime now,
     bool manual = false,
   }) async {
-    if (!manual && !settings.autoCleanup) return 0;
-    var remaining = List<AlbumItem>.from(items);
+    final candidates = cleanupCandidates(
+      settings: settings,
+      items: items,
+      now: now,
+    );
     var deleted = 0;
-
-    // 1) 超过保留天数：从旧到新删。
-    if (settings.retentionDays > 0) {
-      final cutoff = now.subtract(Duration(days: settings.retentionDays));
-      final expired = items.where((e) {
-        final t = e.uploadedAt;
-        return t != null && t.isBefore(cutoff);
-      }).toList();
-      expired.sort((a, b) {
-        final at = a.uploadedAt ?? DateTime.fromMillisecondsSinceEpoch(0);
-        final bt = b.uploadedAt ?? DateTime.fromMillisecondsSinceEpoch(0);
-        return at.compareTo(bt);
-      });
-      for (final item in expired) {
-        await client.deleteReleaseAttachment(releaseId, item.id);
-        remaining.removeWhere((e) => e.id == item.id);
-        deleted++;
-      }
-    }
-
-    // 2) 仍超过总容量：继续删最旧的，直到不超限。
-    final limitBytes = settings.maxTotalMb * 1024 * 1024;
-    var total = totalBytesOf(remaining);
-    if (total > limitBytes) {
-      remaining.sort((a, b) {
-        final at = a.uploadedAt ?? DateTime.fromMillisecondsSinceEpoch(0);
-        final bt = b.uploadedAt ?? DateTime.fromMillisecondsSinceEpoch(0);
-        return at.compareTo(bt);
-      });
-      final candidates = List<AlbumItem>.from(remaining);
-      for (final item in candidates) {
-        if (total <= limitBytes) break;
-        await client.deleteReleaseAttachment(releaseId, item.id);
-        remaining.removeWhere((e) => e.id == item.id);
-        total -= item.size;
-        deleted++;
-      }
+    for (final item in candidates) {
+      await deleteItem(releaseId, item);
+      deleted++;
     }
     return deleted;
   }
